@@ -6,11 +6,11 @@ import ConnStatus from './_components/ConnStatus'
 import { getPendingCount } from '@/lib/records'
 
 export const metadata: Metadata = {
-  title: 'KhooKayHoon OS',
+  title: 'KKH OS',
   description: 'Your Money Robot — one AI HQ for the whole business.',
   manifest: '/manifest.webmanifest',
   icons: { icon: '/icons/logo.svg', apple: '/icons/apple-touch-icon.png' },
-  appleWebApp: { capable: true, title: 'KhooKayHoon OS', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'KKH OS', statusBarStyle: 'default' },
 }
 
 // theme-color drives the phone status-bar tint when installed to the home screen.
@@ -28,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="app">
           {/* Desktop sidebar — hidden on phones (BottomNav takes over ≤768px). */}
           <aside className="side">
-            <div className="brand"><img className="logo" src="/icons/logo.svg" alt="" aria-hidden="true" /> KhooKayHoon OS</div>
+            <div className="brand"><img className="logo" src="/icons/logo.svg" alt="" aria-hidden="true" /> KKH OS</div>
             <Nav pendingCount={pending} />
             <p className="hint">One <code>records</code> table behind every tab. Your robots live in <code>agents/</code>.</p>
           </aside>

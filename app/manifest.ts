@@ -6,8 +6,8 @@ import type { MetadataRoute } from 'next'
 // makes the installed app open full-screen, like a native app.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'KhooKayHoon OS',
-    short_name: 'KhooKayHoon OS',
+    name: 'KKH OS',
+    short_name: 'KKH OS',
     description: 'Your Money Robot — one AI HQ for the whole business.',
     start_url: '/',
     scope: '/',
