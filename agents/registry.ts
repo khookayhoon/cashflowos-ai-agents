@@ -317,6 +317,7 @@ const overdueInvoiceCheck: ScheduledCheck = {
       .filter(
         (r) =>
           r.category === 'cash_in' &&
+          r.meta?.source !== 'dealer-sync' && // dealer invoices: bank money is checked by Admin, never chased with customers
           (r.status || '').toLowerCase() !== 'paid' &&
           r.due_date &&
           daysPast(r.due_date, today) > 7,

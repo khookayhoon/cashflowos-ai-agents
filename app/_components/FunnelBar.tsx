@@ -1,34 +1,27 @@
 import { Fragment } from 'react'
-import type { Funnel } from '@/lib/records'
 
-// The whole-business river on the Dashboard: Views → Leads → Appointments →
-// Closed → Nurture, each with its count, and the stage-to-stage conversion %
-// shown BETWEEN each pair. Pure presentation — the numbers come from
-// getFunnel() (lib/records.ts). Styles: .funnel / .fseg / .fconv in globals.css.
-const STAGES = [
-  { label: 'Views', cls: 'views' },
-  { label: 'Leads', cls: 'leads' },
-  { label: 'Appointments', cls: 'appts' },
-  { label: 'Closed', cls: 'closed' },
-  { label: 'Nurture', cls: 'nurture' },
-] as const
+// The pipeline river on the Dashboard. Pure presentation — pass any list of
+// stages (label + value + colour class). Styles: .funnel / .fseg / .fconv in globals.css.
+// `pct` (optional) shows a conversion % between stages; omit it when the stages
+// aren't the same group of people moving along (e.g. "this month" counts).
+export type BarStage = { label: string; value: number; cls: string; hint?: string }
 
-export default function FunnelBar({ funnel }: { funnel: Funnel }) {
-  const values = [funnel.views, funnel.leads, funnel.appointments, funnel.closed, funnel.nurture]
+export default function FunnelBar({ title, stages, pct }: { title: string; stages: BarStage[]; pct?: number[] }) {
   return (
     <div className="funnel">
-      <h2>The Funnel — your whole business as one river</h2>
+      <h2>{title}</h2>
       <div className="funnel-bar">
-        {STAGES.map((s, i) => (
-          <Fragment key={s.cls}>
+        {stages.map((s, i) => (
+          <Fragment key={s.label}>
             <div className={`fseg ${s.cls}`}>
               <div className="fbar" />
-              <div className="fnum">{values[i]}</div>
+              <div className="fnum">{s.value}</div>
               <div className="flabel">{s.label}</div>
+              {s.hint ? <div className="flabel" style={{ opacity: 0.7, fontSize: 11 }}>{s.hint}</div> : null}
             </div>
-            {i < STAGES.length - 1 && (
-              <div className="fconv" aria-label={`${funnel.pct[i]}% convert to ${STAGES[i + 1].label}`}>
-                <span className="p">{funnel.pct[i]}%</span>
+            {i < stages.length - 1 && (
+              <div className="fconv" aria-hidden={pct ? undefined : true}>
+                {pct ? <span className="p">{pct[i]}%</span> : null}
                 <span className="arw" aria-hidden="true">▶</span>
               </div>
             )}

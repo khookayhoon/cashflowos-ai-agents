@@ -10,13 +10,16 @@ import { canOpen, type Role } from '@/lib/roles'
 //    10 sections stay reachable on a phone. Keep this in sync with Nav.tsx.
 const PRIMARY = [
   { href: '/', label: 'Dashboard', ico: '🏠' },
-  { href: '/cash-in', label: 'Cash In', ico: '💰' },
-  { href: '/cash-out', label: 'Cash Out', ico: '🧾' },
-  { href: '/approvals', label: 'Approvals', ico: '🙋' },
+  { href: '/orders', label: 'Orders', ico: '📋' },
+  { href: '/sales', label: 'Sales', ico: '🚗' },
+  { href: '/stock', label: 'Stock', ico: '🏷️' },
 ]
 
 // Everything not on the bottom bar lives in the More sheet.
 const MORE: MoreTab[] = [
+  { href: '/cash-in', label: 'Cash In', ico: '💰' },
+  { href: '/cash-out', label: 'Cash Out', ico: '🧾' },
+  { href: '/approvals', label: 'Approvals', ico: '🙋' },
   { href: '/leads', label: 'Leads', ico: '🧲' },
   { href: '/customers', label: 'Customers', ico: '🧑‍🤝‍🧑' },
   { href: '/content', label: 'Content', ico: '📣' },

@@ -1,6 +1,23 @@
 import { supabase } from '@/lib/supabase'
 import { requireUser } from '@/lib/auth'
 import AdminClient, { type TeamRow, type ActivityRow } from './AdminClient'
+import SyncPanel from './SyncPanel'
+import { driveConfigured, robotEmail } from '@/lib/dealer/drive'
+import { lastSyncRun } from '@/lib/dealer/sync'
+
+// Distinct advisor names found in the dealer reports (for the link dropdown).
+async function advisorNames(): Promise<string[]> {
+  const [s, o] = await Promise.all([
+    supabase.from('dealer_sales').select('advisor_name').not('advisor_name', 'is', null).limit(5000),
+    supabase.from('dealer_orders').select('advisor_name').not('advisor_name', 'is', null).limit(5000),
+  ])
+  const byUpper = new Map<string, string>()
+  for (const r of [...(o.data ?? []), ...(s.data ?? [])]) {
+    const n = String(r.advisor_name).trim()
+    if (n && n.toUpperCase() !== 'OFFICE' && !byUpper.has(n.toUpperCase())) byUpper.set(n.toUpperCase(), n)
+  }
+  return [...byUpper.values()].sort((a, b) => a.localeCompare(b))
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -9,16 +26,18 @@ export const dynamic = 'force-dynamic'
 export default async function AdminPage() {
   const me = await requireUser(['owner', 'manager'])
 
-  const [{ data: users }, { data: activity }] = await Promise.all([
+  const [{ data: users }, { data: activity }, advisors, lastRun] = await Promise.all([
     supabase
       .from('app_users')
-      .select('id,email,name,role,status,created_at,last_login_at')
+      .select('id,email,name,role,status,created_at,last_login_at,advisor_name')
       .order('created_at', { ascending: true }),
     supabase
       .from('app_activity')
       .select('id,at,user_email,action,detail')
       .order('at', { ascending: false })
       .limit(60),
+    advisorNames(),
+    lastSyncRun(),
   ])
 
   const team = (users ?? []) as TeamRow[]
@@ -42,7 +61,9 @@ export default async function AdminPage() {
         <InfoBox color="red" label="Disabled" value={stats.disabled} icon="ban" />
       </div>
 
-      <AdminClient meId={me.id} meRole={me.role} team={team} activity={(activity ?? []) as ActivityRow[]} />
+      <SyncPanel driveReady={driveConfigured()} robot={robotEmail()} lastRun={lastRun} />
+
+      <AdminClient meId={me.id} meRole={me.role} team={team} advisors={advisors} activity={(activity ?? []) as ActivityRow[]} />
     </>
   )
 }

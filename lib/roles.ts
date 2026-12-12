@@ -2,7 +2,7 @@
 //    page lock in proxy.ts — change access here and every place follows.
 //    (Safe to import from client components: no secrets in this file.)
 
-export const ROLES = ['owner', 'manager', 'executive', 'advisor'] as const
+export const ROLES = ['owner', 'manager', 'executive', 'advisor', 'admin'] as const
 export type Role = (typeof ROLES)[number]
 
 // Executives may approve/reject MONEY actions up to this amount (RM). Above it,
@@ -14,28 +14,35 @@ export const ROLE_LABEL: Record<Role, string> = {
   manager: 'Manager',
   executive: 'Executive',
   advisor: 'Advisor',
+  admin: 'Admin',
 }
 
 export const ROLE_BLURB: Record<Role, string> = {
   owner: 'Everything, including Team & Access. Protected — Managers can’t change an Owner.',
   manager: 'Everything, including Team & Access (can’t change Owners).',
   executive: `All tabs except Team & Access + approve money actions up to RM ${EXEC_APPROVAL_LIMIT}`,
-  advisor: 'Dashboard (funnel only), Leads, Customers, Tasks — add & edit',
+  advisor: 'Dashboard (funnel only), Leads, Customers, Tasks, own Orders & Sales, all Stock; uploads payment proofs',
+  admin: 'Sales + Cash In; checks bank/card transactions and marks payment proofs received',
 }
 
-const ALL: Role[] = ['owner', 'manager', 'executive', 'advisor']
+const ALL: Role[] = ['owner', 'manager', 'executive', 'advisor', 'admin']
 const OM: Role[] = ['owner', 'manager']
 const OME: Role[] = ['owner', 'manager', 'executive']
+const OMEA: Role[] = ['owner', 'manager', 'executive', 'advisor']
+const OMEX: Role[] = ['owner', 'manager', 'executive', 'admin']
 
 // First path segment → roles allowed to open it.
 const PAGE_ACCESS: Record<string, Role[]> = {
   '/': ALL,
-  '/cash-in': OME,
+  '/cash-in': OMEX,
   '/cash-out': OME,
-  '/leads': ALL,
-  '/customers': ALL,
+  '/sales': ALL,          // Advisors: own sales only
+  '/orders': OMEA,        // Advisors: own orders only
+  '/stock': OMEA,
+  '/leads': OMEA,
+  '/customers': OMEA,     // Advisors: own customers only
   '/content': OME,
-  '/tasks': ALL,
+  '/tasks': OMEA,
   '/vault': OME,
   '/approvals': OME,
   '/employees': OME,
@@ -57,6 +64,10 @@ export const can = {
   edit: (r: Role) => ALL.includes(r),           // add & edit items in tabs they can open
   delete: (r: Role) => OM.includes(r),          // delete items
   admin: (r: Role) => OM.includes(r),           // Team & Access
+  verifyPayment: (r: Role) => OMEX.includes(r), // mark payment proofs received (no RM limit)
+  uploadProof: (r: Role) => OMEA.includes(r),   // Advisors: only for their own cars
+  seeAllDealerData: (r: Role) => r !== 'advisor', // Advisors see only their own sales/orders/customers
+  syncDrive: (r: Role) => OM.includes(r),       // 'Sync from Drive' button
 }
 
 // Team & Access rules: a Manager can't create, change, disable, remove or reset an

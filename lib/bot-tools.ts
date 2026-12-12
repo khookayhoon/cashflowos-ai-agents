@@ -1,6 +1,7 @@
 import 'server-only'
 import type { Rec } from './records'
-import { rm, todayISO, getFunnel } from './records'
+import { rm, todayISO } from './records'
+import { getCarFunnel } from './dealer/funnel'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Jarvis bot's HANDS. Instead of dumping your whole table into the prompt,
@@ -43,9 +44,9 @@ export const BOT_TOOLS = [
   {
     name: 'get_funnel',
     description:
-      'The whole-business funnel/pipeline: Views → Leads → Appointments → Closed → Nurture, with ' +
-      'stage-to-stage conversion %, plus total open-pipeline RM value. Use for "how\'s my pipeline?", ' +
-      '"pipeline value?", "how many leads / appointments?".',
+      'The car-sales pipeline: open bookings (RCO) → car matched (chassis assigned) → invoiced this month → ' +
+      'registered this month, plus the RM value of any manual leads. Use for "how\'s my pipeline?", ' +
+      '"how many bookings / cars sold this month?".',
     input_schema: { type: 'object' as const, properties: {} },
   },
   {
@@ -180,7 +181,7 @@ const daysLate = (due: string, today: string) =>
 // compact JSON string (the caller wraps it in <<<DATA…DATA>>> as untrusted data).
 // `escalate` returns a sentinel the loop watches for. Never throws.
 // ------------------------------------------------------------
-export function runBotTool(name: string, input: any, rows: Rec[]): string {
+export async function runBotTool(name: string, input: any, rows: Rec[]): Promise<string> {
   try {
     if (name === 'escalate') {
       return JSON.stringify({ escalated: true, reason: String(input?.reason || 'flagged') })
@@ -250,15 +251,14 @@ export function runBotTool(name: string, input: any, rows: Rec[]): string {
     }
 
     if (name === 'get_funnel') {
-      const f = getFunnel(rows)
+      const car = await getCarFunnel(null)
       const openLeads = rows.filter(r => r.category === 'lead' && !CLOSED_LOST.has((r.status || '').toLowerCase()))
       const pipelineValue = sum(openLeads)
       return JSON.stringify({
-        funnel: {
-          views: f.views, leads: f.leads, appointments: f.appointments,
-          closed: f.closed, nurture: f.nurture,
-        },
-        conversion_pct: f.pct,
+        car_sales_pipeline: Object.fromEntries(
+          car.stages.map(s => [s.label + (s.hint === 'this month' ? ' (this month)' : ''), s.value]),
+        ),
+        month: car.month,
         open_pipeline_value: pipelineValue,
         display: { open_pipeline_value: rm(pipelineValue) },
       })

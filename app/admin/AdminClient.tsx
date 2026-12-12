@@ -2,11 +2,12 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ROLES, ROLE_LABEL, ROLE_BLURB, assignableRoles, canManageUser, type Role } from '@/lib/roles'
-import { changeRole, inviteUser, newLink, removeUser, setDisabled, type AdminResult } from './actions'
+import { changeRole, inviteUser, newLink, removeUser, setAdvisorName, setDisabled, type AdminResult } from './actions'
 
 export type TeamRow = {
   id: number; email: string; name: string; role: Role
   status: 'invited' | 'active' | 'disabled'; created_at: string; last_login_at: string | null
+  advisor_name: string | null
 }
 export type ActivityRow = { id: number; at: string; user_email: string | null; action: string; detail: Record<string, any> }
 
@@ -31,10 +32,15 @@ const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {
   user_enabled: d => `re-enabled ${d.email}`,
   user_removed: d => `removed ${d.email}`,
   approved: d => `approved action #${d.action_id} (${d.agent})${d.ok === false ? ' — but it failed' : ''}`,
+  dealer_sync: d => `synced dealer data (${d.sales} sales, ${d.orders} open orders, ${d.stock} stock)`,
+  advisor_linked: d => (d.advisor ? `linked ${d.email} to advisor "${d.advisor}"` : `unlinked ${d.email} from their advisor`),
+  proof_uploaded: d => `uploaded a ${String(d.kind ?? '').replace(/_/g, ' ')} proof (RM ${d.amount}) for ${d.chassis_no ?? d.rco_no}`,
+  proof_verified: d => `marked a payment proof received${d.chassis_no || d.rco_no ? ` for ${d.chassis_no ?? d.rco_no}` : ''}`,
+  proof_rejected: d => `rejected a payment proof${d.reason ? ` (${d.reason})` : ''}`,
   rejected: d => `rejected action #${d.action_id} (${d.agent})`,
 }
 
-export default function AdminClient({ meId, meRole, team, activity }: { meId: number; meRole: Role; team: TeamRow[]; activity: ActivityRow[] }) {
+export default function AdminClient({ meId, meRole, team, advisors, activity }: { meId: number; meRole: Role; team: TeamRow[]; advisors: string[]; activity: ActivityRow[] }) {
   const roleChoices = assignableRoles(meRole)
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -118,7 +124,7 @@ export default function AdminClient({ meId, meRole, team, activity }: { meId: nu
         <div className="abox-b flush">
           <table className="tbl admin-tbl">
             <thead>
-              <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
+              <tr><th>Name</th><th>Email</th><th>Role</th><th>Advisor in reports</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {team.map(u => {
@@ -142,6 +148,23 @@ export default function AdminClient({ meId, meRole, team, activity }: { meId: nu
                           {roleChoices.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                         </select>
                       )}
+                    </td>
+                    <td data-label="Advisor in reports">
+                      {locked && !me ? (
+                        u.advisor_name ?? '—'
+                      ) : (
+                        <select
+                          className="role-select"
+                          value={u.advisor_name ?? ''}
+                          disabled={pending}
+                          onChange={e => run(() => setAdvisorName(u.id, e.target.value))}
+                          aria-label={`Advisor name for ${u.name || u.email}`}
+                        >
+                          <option value="">— not linked —</option>
+                          {[...new Set([...(u.advisor_name ? [u.advisor_name] : []), ...advisors])].map(n => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      )}
+                      {u.role === 'advisor' && !u.advisor_name ? <span className="cap" style={{ display: 'block' }}>Link to see their data</span> : null}
                     </td>
                     <td data-label="Status"><span className={`pill st-${u.status}`}>{u.status}</span></td>
                     <td data-label="Last login">{when(u.last_login_at)}</td>

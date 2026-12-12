@@ -129,3 +129,18 @@ export async function newLink(userId: number): Promise<AdminResult> {
     linkFor: u.name || u.email,
   }
 }
+
+// Link a team member to their advisor name in the dealer reports, so an Advisor
+// sees only their own orders, sales and customers. Empty name = unlink.
+export async function setAdvisorName(userId: number, advisorName: string): Promise<AdminResult> {
+  const me = await admin()
+  const u = await getUser(userId)
+  if (!u) return { ok: false, message: 'User not found.' }
+  if (!canManageUser(me.role, u.role as Role) && userId !== me.id) return { ok: false, message: PROTECTED }
+  const name = String(advisorName ?? '').trim().slice(0, 120) || null
+  const { error } = await supabase.from('app_users').update({ advisor_name: name }).eq('id', userId)
+  if (error) return { ok: false, message: error.message }
+  await logActivity(me, 'advisor_linked', { email: u.email, advisor: name })
+  revalidatePath('/admin')
+  return { ok: true, message: name ? `${u.name || u.email} is linked to advisor "${name}".` : `${u.name || u.email} is no longer linked to an advisor.` }
+}

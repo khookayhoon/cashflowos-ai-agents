@@ -1,9 +1,10 @@
-import { getRecords, getFunnel, rm } from '@/lib/records'
+import { getRecords, rm } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
 import { getCurrentUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
+import { getCarFunnel } from '@/lib/dealer/funnel'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,11 +21,18 @@ async function proposedCount(): Promise<number> {
 }
 
 export default async function Dashboard() {
-  const [rows, waiting, user] = await Promise.all([getRecords(), proposedCount(), getCurrentUser()])
+  const user = await getCurrentUser()
   const role = user?.role ?? 'advisor'
   const showMoney = can.seeMoney(role)       // Advisors: funnel only, no money totals
   const canApprove = can.approve(role)      // only roles that can approve get the link
-  const funnel = getFunnel(rows)
+  const ownOnly = !can.seeAllDealerData(role) // Advisors: their own pipeline
+  const notLinked = ownOnly && !user?.advisor_name
+
+  const [rows, waiting, funnel] = await Promise.all([
+    showMoney ? getRecords() : Promise.resolve([]),
+    showMoney ? proposedCount() : Promise.resolve(0),
+    notLinked ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
+  ])
 
   // ── The Money row ───────────────────────────────────────────────
   const sum = (cat: string, statuses?: string[]) =>
@@ -32,28 +40,32 @@ export default async function Dashboard() {
       .filter(r => r.category === cat && (!statuses || statuses.includes((r.status || '').toLowerCase())))
       .reduce((s, r) => s + Number(r.amount || 0), 0)
 
-  const cashIn = sum('cash_in')
+  const cashIn = sum('cash_in', ['paid'])
   const cashOut = sum('cash_out')
   const net = cashIn - cashOut
-  // "Who owes me" = money-in that hasn't landed yet (waiting / overdue / unpaid).
+  // "Who owes me" = money-in that hasn't landed yet (incl. bank disbursements awaiting Admin's check).
   const owed = sum('cash_in', ['waiting', 'overdue', 'unpaid', 'pending'])
 
   return (
     <>
       <h1 className="ph">Dashboard</h1>
-      <p className="cap">{showMoney ? 'The river, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
+      <p className="cap">{showMoney ? 'Your car sales pipeline, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
 
-      {/* Row 1 — the funnel (whole-business river) */}
-      <FunnelBar funnel={funnel} />
+      {/* Row 1 — the car-sales funnel */}
+      {notLinked ? (
+        <div className="banner info">Your account isn&apos;t linked to an advisor name yet, so there&apos;s no pipeline to show. Ask the Owner or Manager to link it in Team &amp; Access.</div>
+      ) : funnel ? (
+        <FunnelBar title={ownOnly ? 'Your car sales pipeline' : 'Car sales pipeline'} stages={funnel.stages} />
+      ) : null}
 
       {/* Row 2 — the money + the 🙋 count (hidden from Advisors) */}
       {showMoney ? (<>
       <p className="rowlabel">The Money</p>
       <div className="grid">
-        <Stat label="Cash In" value={rm(cashIn)} />
+        <Stat label="Cash In (received)" value={rm(cashIn)} />
         <Stat label="Cash Out" value={rm(cashOut)} />
         <Stat label="Net" value={rm(net)} />
-        <Stat label="Who Owes Me" value={rm(owed)} />
+        <Stat label="Who Owes Me" value={rm(owed)} href="/cash-in" />
         <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href={canApprove ? '/approvals' : undefined} />
       </div>
       </>) : null}

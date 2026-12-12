@@ -37,6 +37,13 @@ export const supabase = createClient(url, key, {
   global: { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, signal: AbortSignal.timeout(4000) }) },
 })
 
+// Same server-only client but with a 30s cap — ONLY for heavy work: the dealer
+// data sync (bulk upserts) and file uploads to Storage. Pages keep the fast 4s client.
+export const supabaseLong = createClient(url, key, {
+  auth: { persistSession: false },
+  global: { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, signal: AbortSignal.timeout(30000) }) },
+})
+
 // "Configured" = REAL, non-placeholder values present (after cleaning). So a
 // participant who runs `npm run dev` right after `cp .env.example .env` (before
 // filling Supabase) sees the connect banner INSTANTLY instead of a ~7s hang.

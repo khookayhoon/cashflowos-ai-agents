@@ -411,7 +411,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
         toolUses.map(async t => {
           const out = ACTION_TOOL_NAMES.has(t.name)
             ? await runBotAction(t.name, t.input, { chatId, thresholdRM: threshold(), rows })
-            : runBotTool(t.name, t.input, rows)
+            : await runBotTool(t.name, t.input, rows)
           return {
             type: 'tool_result' as const,
             tool_use_id: t.id,

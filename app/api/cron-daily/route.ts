@@ -1,7 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import { sendMessage } from '@/lib/telegram'
-import { getRecords, getFunnel, rm, todayISO, type Rec } from '@/lib/records'
+import { getRecords, rm, todayISO, type Rec } from '@/lib/records'
+import { getCarFunnel, type CarFunnel } from '@/lib/dealer/funnel'
+import { syncFromDrive } from '@/lib/dealer/sync'
+import { driveConfigured } from '@/lib/dealer/drive'
 import { propose, proposeAndNotify, runAutopilot } from '@/lib/actions'
 import { SCHEDULED, type ProposalDraft } from '@/agents/registry'
 
@@ -45,15 +48,28 @@ export async function GET(req: Request) {
   if (!authed) return new Response('forbidden', { status: 401 })
 
   const today = todayISO()
+
+  // ⓪ Pull the latest dealer exports from Google Drive first (if set up), so the
+  //    brief reflects today's files. A sync failure never blocks the brief.
+  let syncNote = ''
+  if (driveConfigured()) {
+    try {
+      const s = await syncFromDrive('daily', 'cron')
+      syncNote = `🔄 Synced from Drive: ${s.sales ?? 0} sales, ${s.orders?.active ?? 0} open orders, ${s.stock?.active ?? 0} stock units.`
+    } catch (e: any) {
+      syncNote = `⚠️ Drive sync failed: ${String(e?.message ?? e).slice(0, 160)}`
+    }
+  }
+
   const rows = await getRecords()
 
   // ① THE MONEY ROW (mirrors the Dashboard).
-  const cashIn = sum(rows.filter((r) => r.category === 'cash_in'))
+  const cashIn = sum(rows.filter((r) => r.category === 'cash_in' && PAID.has((r.status || '').toLowerCase())))
   const cashOut = sum(rows.filter((r) => r.category === 'cash_out'))
   const owed = sum(rows.filter((r) => r.category === 'cash_in' && !PAID.has((r.status || '').toLowerCase())))
 
-  // ① THE FUNNEL (the whole-business river) — same aggregator the Dashboard uses.
-  const f = getFunnel(rows)
+  // ① THE FUNNEL — the car-sales pipeline (same as the Dashboard).
+  const f = await getCarFunnel(null)
 
   // ① THE 🙋 COUNT + LIST — proposals still waiting on a human YES.
   let proposed: { agent_key: string; payload: any }[] = []
@@ -72,7 +88,7 @@ export async function GET(req: Request) {
   let narrative: string | null = null
   if (process.env.ANTHROPIC_API_KEY?.trim()) narrative = await chiefOfStaff(rows, today)
 
-  const message = `${brief}${narrative ? `\n\n🐱 <b>Jarvis Oyen</b>\n${narrative}` : ''}`
+  const message = `${brief}${syncNote ? `\n\n${syncNote}` : ''}${narrative ?`\n\n🐱 <b>Jarvis Oyen</b>\n${narrative}` : ''}`
 
   // Send the brief.
   const to = recipients()
@@ -135,22 +151,19 @@ export async function GET(req: Request) {
 // The mandated brief text — the funnel, the money, and what needs a YES. Plain,
 // deterministic, and always available (no API key required).
 function buildBrief(
-  f: ReturnType<typeof getFunnel>,
+  f: CarFunnel,
   money: { cashIn: number; cashOut: number; owed: number },
   proposed: { agent_key: string; payload: any }[],
 ): string {
-  const p = (i: number) => (f.pct[i] != null ? `${f.pct[i]}%` : '—')
-  const funnelLine =
-    `👀 ${f.views} Views → ${p(0)} → ` +
-    `🎯 ${f.leads} Leads → ${p(1)} → ` +
-    `📅 ${f.appointments} Appts → ${p(2)} → ` +
-    `✅ ${f.closed} Closed → ${p(3)} → ` +
-    `🔁 ${f.nurture} Nurture`
+  const icons = ['📋', '🚗', '🧾', '🪪']
+  const funnelLine = f.stages
+    .map((s, i) => `${icons[i] ?? '•'} ${s.value} ${s.label}${s.hint === 'this month' ? ' (this month)' : ''}`)
+    .join(' → ')
 
   const net = money.cashIn - money.cashOut
   const moneyLine =
     `In <b>${rm(money.cashIn)}</b> · Out <b>${rm(money.cashOut)}</b> · ` +
-    `Net <b>${rm(net)}</b> · Owed to you <b>${rm(money.owed)}</b>`
+    `Net <b>${rm(net)}</b> · Waiting to collect <b>${rm(money.owed)}</b>`
 
   let ask = `🙋 <b>${proposed.length}</b> waiting on your YES.`
   if (proposed.length) {
@@ -173,7 +186,7 @@ function buildBrief(
 
   return (
     `☀️ <b>KKH OS — morning brief</b>\n\n` +
-    `<b>The river</b>\n${funnelLine}\n\n` +
+    `<b>Car sales pipeline</b>\n${funnelLine}\n\n` +
     `<b>The money</b>\n${moneyLine}\n\n` +
     `<b>Needs you</b>\n${ask}`
   )

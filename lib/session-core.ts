@@ -7,7 +7,7 @@ import type { Role } from './roles'
 
 export const SESSION_COOKIE = 'kkh_session'
 
-export type SessionUser = { id: number; email: string; name: string; role: Role }
+export type SessionUser = { id: number; email: string; name: string; role: Role; advisor_name: string | null }
 
 const base = () =>
   (process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '').replace(/\/rest\/v\d+$/i, '')
@@ -26,7 +26,7 @@ export async function lookupSession(token: string | undefined): Promise<{ sessio
     const h = await sha256hex(token)
     const url =
       `${base()}/rest/v1/app_sessions?token_hash=eq.${h}` +
-      `&select=id,expires_at,user:app_users(id,email,name,role,status)&limit=1`
+      `&select=id,expires_at,user:app_users(id,email,name,role,status,advisor_name)&limit=1`
     const res = await fetch(url, {
       headers: { apikey: key(), Authorization: `Bearer ${key()}` },
       cache: 'no-store',
@@ -40,7 +40,7 @@ export async function lookupSession(token: string | undefined): Promise<{ sessio
     if (row.user.status !== 'active') return null
     return {
       sessionId: row.id,
-      user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role },
+      user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, advisor_name: row.user.advisor_name ?? null },
     }
   } catch {
     return null
