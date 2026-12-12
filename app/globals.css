@@ -67,7 +67,7 @@ html, body { margin: 0; padding: 0; }
 body {
   background: var(--paper);
   color: var(--ink);
-  font-family: 'Toyota Type', 'ToyotaType', Arial, 'Noto Sans', 'Noto Sans CJK SC', 'Noto Sans Tamil', sans-serif;
+  font-family: Arial, 'Noto Sans', 'Noto Sans CJK SC', 'Noto Sans Tamil', sans-serif; /* Arial = Toyota guideline system typeface; Noto Sans for Chinese/Tamil */
   -webkit-font-smoothing: antialiased;
 }
 a { color: inherit; }
