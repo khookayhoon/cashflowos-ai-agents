@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 
 // theme-color drives the phone status-bar tint when installed to the home screen.
 export const viewport: Viewport = {
-  themeColor: '#FAF7F2',
+  themeColor: '#F5F5F5',
   width: 'device-width',
   initialScale: 1,
 }
