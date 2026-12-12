@@ -2,6 +2,9 @@ import { supabase, supabaseConfigured } from '@/lib/supabase'
 import { rm } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import ApproveButtons from '@/app/_components/ApproveButtons'
+import { requireUser } from '@/lib/auth'
+import { canDecide } from '@/lib/approval-limit'
+import { EXEC_APPROVAL_LIMIT } from '@/lib/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -99,13 +102,15 @@ async function getHistory(): Promise<HistItem[]> {
 }
 
 export default async function Approvals() {
-  const [pending, history] = await Promise.all([getPending(), getHistory()])
+  const [pending, history, user] = await Promise.all([getPending(), getHistory(), requireUser(['owner', 'manager', 'executive'])])
   const live = pending.filter(p => !p.expired)
+  // What THIS person may decide (Executives: money actions up to the RM limit).
+  const decisions = new Map(await Promise.all(pending.map(async p => [p.id, await canDecide(user.role, p)] as const)))
 
   return (
     <>
       <h1 className="ph">Approvals 🙋</h1>
-      <p className="cap">What your robots want to do — approve or reject here, or from Telegram. Same decision either way.</p>
+      <p className="cap">What your robots want to do — approve or reject here, or from Telegram. Same decision either way.{user.role === 'executive' ? ` As an Executive you can decide money actions up to RM ${EXEC_APPROVAL_LIMIT}; bigger ones wait for an Owner or Manager.` : ''}</p>
 
       {/* ---- Pending: the "needs your YES" list ---- */}
       <p className="rowlabel">Pending{live.length ? ` (${live.length})` : ''}</p>
@@ -130,9 +135,16 @@ export default async function Approvals() {
             {p.expired ? (
               <p className="ac-lastrun">This one timed out — it can no longer be approved. Ask the robot to propose again.</p>
             ) : (
-              <div style={{ marginTop: 12 }}>
-                <ApproveButtons id={p.id} />
-              </div>
+              (() => {
+                const d = decisions.get(p.id)
+                return d && !d.ok ? (
+                  <p className="ac-lastrun">🔒 {d.reason}</p>
+                ) : (
+                  <div style={{ marginTop: 12 }}>
+                    <ApproveButtons id={p.id} />
+                  </div>
+                )
+              })()
             )}
           </div>
         ))

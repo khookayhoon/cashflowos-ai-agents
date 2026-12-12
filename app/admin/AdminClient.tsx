@@ -1,7 +1,7 @@
 'use client'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ROLES, ROLE_LABEL, ROLE_BLURB, type Role } from '@/lib/roles'
+import { ROLES, ROLE_LABEL, ROLE_BLURB, assignableRoles, canManageUser, type Role } from '@/lib/roles'
 import { changeRole, inviteUser, newLink, removeUser, setDisabled, type AdminResult } from './actions'
 
 export type TeamRow = {
@@ -34,11 +34,12 @@ const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {
   rejected: d => `rejected action #${d.action_id} (${d.agent})`,
 }
 
-export default function AdminClient({ meId, team, activity }: { meId: number; team: TeamRow[]; activity: ActivityRow[] }) {
+export default function AdminClient({ meId, meRole, team, activity }: { meId: number; meRole: Role; team: TeamRow[]; activity: ActivityRow[] }) {
+  const roleChoices = assignableRoles(meRole)
   const router = useRouter()
   const [pending, start] = useTransition()
   const [notice, setNotice] = useState<AdminResult | null>(null)
-  const [form, setForm] = useState({ name: '', email: '', role: 'staff' as Role })
+  const [form, setForm] = useState({ name: '', email: '', role: 'advisor' as Role })
   const [confirmRemove, setConfirmRemove] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
 
@@ -94,14 +95,14 @@ export default function AdminClient({ meId, team, activity }: { meId: number; te
           className="abox-b invite-form"
           onSubmit={e => {
             e.preventDefault()
-            run(() => inviteUser(form), () => setForm({ name: '', email: '', role: 'staff' }))
+            run(() => inviteUser(form), () => setForm({ name: '', email: '', role: 'advisor' }))
           }}
         >
           <label>Name<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Aina" /></label>
           <label>Email<input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="aina@example.com" /></label>
           <label>Role
             <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value as Role })}>
-              {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+              {roleChoices.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
             </select>
           </label>
           <button className="btn" type="submit" disabled={pending || !form.name || !form.email}>
@@ -122,13 +123,14 @@ export default function AdminClient({ meId, team, activity }: { meId: number; te
             <tbody>
               {team.map(u => {
                 const me = u.id === meId
+                const locked = me || !canManageUser(meRole, u.role)   // Managers can't touch Owners
                 return (
                   <tr key={u.id}>
                     <td data-label="Name"><b>{u.name || '—'}</b>{me ? <span className="you"> (you)</span> : null}</td>
                     <td data-label="Email">{u.email}</td>
                     <td data-label="Role">
-                      {me ? (
-                        ROLE_LABEL[u.role]
+                      {locked ? (
+                        ROLE_LABEL[u.role] ?? u.role
                       ) : (
                         <select
                           className="role-select"
@@ -137,15 +139,15 @@ export default function AdminClient({ meId, team, activity }: { meId: number; te
                           onChange={e => run(() => changeRole(u.id, e.target.value))}
                           aria-label={`Role for ${u.name || u.email}`}
                         >
-                          {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                          {roleChoices.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                         </select>
                       )}
                     </td>
                     <td data-label="Status"><span className={`pill st-${u.status}`}>{u.status}</span></td>
                     <td data-label="Last login">{when(u.last_login_at)}</td>
                     <td data-label="Actions">
-                      {me ? (
-                        <span className="cap">—</span>
+                      {locked ? (
+                        <span className="cap">{me ? '—' : 'Protected'}</span>
                       ) : confirmRemove === u.id ? (
                         <span className="row-actions">
                           <span className="cap">Remove {u.name || u.email}?</span>

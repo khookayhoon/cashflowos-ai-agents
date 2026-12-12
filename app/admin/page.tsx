@@ -4,10 +4,10 @@ import AdminClient, { type TeamRow, type ActivityRow } from './AdminClient'
 
 export const dynamic = 'force-dynamic'
 
-// Team & Access — Owner only (proxy.ts blocks everyone else; requireUser re-checks).
+// Team & Access — Owner + Manager (proxy.ts blocks everyone else; requireUser re-checks).
 // AdminLTE-style: four colored info boxes, then the team table and activity log.
 export default async function AdminPage() {
-  const me = await requireUser(['owner'])
+  const me = await requireUser(['owner', 'manager'])
 
   const [{ data: users }, { data: activity }] = await Promise.all([
     supabase
@@ -42,7 +42,7 @@ export default async function AdminPage() {
         <InfoBox color="red" label="Disabled" value={stats.disabled} icon="ban" />
       </div>
 
-      <AdminClient meId={me.id} team={team} activity={(activity ?? []) as ActivityRow[]} />
+      <AdminClient meId={me.id} meRole={me.role} team={team} activity={(activity ?? []) as ActivityRow[]} />
     </>
   )
 }

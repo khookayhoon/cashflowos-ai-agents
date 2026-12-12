@@ -1,8 +1,9 @@
 'use server'
 
 // 🔒 Don't edit — this keeps your robot safe.
-// Team & Access actions. EVERY function re-checks "is this the Owner?" on the
-// server — hiding the Admin tab is only cosmetic, this is the real lock.
+// Team & Access actions. EVERY function re-checks on the server that you're an
+// Owner or Manager — and that a Manager never touches an Owner. Hiding buttons is
+// only cosmetic; these checks are the real lock.
 
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
@@ -10,11 +11,12 @@ import {
   appBaseUrl, createLinkToken, logActivity, normEmail, requireUser, revokeSessions, validEmail,
   INVITE_DAYS, RESET_HOURS,
 } from '@/lib/auth'
-import { isRole, ROLE_LABEL } from '@/lib/roles'
+import { canManageUser, isRole, ROLE_LABEL, type Role } from '@/lib/roles'
 
 export type AdminResult = { ok: boolean; message: string; link?: string; linkFor?: string }
 
-const owner = () => requireUser(['owner'])
+const admin = () => requireUser(['owner', 'manager'])
+const PROTECTED = 'Only an Owner can change an Owner.'
 
 async function getUser(id: number) {
   const { data } = await supabase.from('app_users').select('id,email,name,role,status,password_hash').eq('id', id).maybeSingle()
@@ -26,12 +28,13 @@ async function linkUrl(token: string) {
 }
 
 export async function inviteUser(input: { name: string; email: string; role: string }): Promise<AdminResult> {
-  const me = await owner()
+  const me = await admin()
   const email = normEmail(input.email)
   const name = String(input.name ?? '').trim().slice(0, 80)
   if (!name) return { ok: false, message: 'Enter their name.' }
   if (!validEmail(email)) return { ok: false, message: 'Enter a valid email.' }
   if (!isRole(input.role)) return { ok: false, message: 'Pick a role.' }
+  if (!canManageUser(me.role, input.role)) return { ok: false, message: 'Only an Owner can add another Owner.' }
 
   const { data: existing } = await supabase.from('app_users').select('id').eq('email', email).maybeSingle()
   if (existing) return { ok: false, message: 'Someone with that email is already on the team. Use "New link" on their row instead.' }
@@ -55,11 +58,12 @@ export async function inviteUser(input: { name: string; email: string; role: str
 }
 
 export async function changeRole(userId: number, role: string): Promise<AdminResult> {
-  const me = await owner()
+  const me = await admin()
   if (userId === me.id) return { ok: false, message: "You can't change your own role." }
   if (!isRole(role)) return { ok: false, message: 'Unknown role.' }
   const u = await getUser(userId)
   if (!u) return { ok: false, message: 'User not found.' }
+  if (!canManageUser(me.role, u.role as Role) || !canManageUser(me.role, role)) return { ok: false, message: PROTECTED }
   if (u.role === role) return { ok: true, message: 'No change.' }
   const { error } = await supabase.from('app_users').update({ role }).eq('id', userId)
   if (error) return { ok: false, message: error.message }
@@ -69,10 +73,11 @@ export async function changeRole(userId: number, role: string): Promise<AdminRes
 }
 
 export async function setDisabled(userId: number, disabled: boolean): Promise<AdminResult> {
-  const me = await owner()
+  const me = await admin()
   if (userId === me.id) return { ok: false, message: "You can't disable yourself." }
   const u = await getUser(userId)
   if (!u) return { ok: false, message: 'User not found.' }
+  if (!canManageUser(me.role, u.role as Role)) return { ok: false, message: PROTECTED }
   const status = disabled ? 'disabled' : u.password_hash ? 'active' : 'invited'
   const { error } = await supabase.from('app_users').update({ status }).eq('id', userId)
   if (error) return { ok: false, message: error.message }
@@ -91,10 +96,11 @@ export async function setDisabled(userId: number, disabled: boolean): Promise<Ad
 }
 
 export async function removeUser(userId: number): Promise<AdminResult> {
-  const me = await owner()
+  const me = await admin()
   if (userId === me.id) return { ok: false, message: "You can't remove yourself." }
   const u = await getUser(userId)
   if (!u) return { ok: false, message: 'User not found.' }
+  if (!canManageUser(me.role, u.role as Role)) return { ok: false, message: PROTECTED }
   const { error } = await supabase.from('app_users').delete().eq('id', userId) // sessions + links cascade
   if (error) return { ok: false, message: error.message }
   await logActivity(me, 'user_removed', { email: u.email, name: u.name, role: u.role })
@@ -104,9 +110,10 @@ export async function removeUser(userId: number): Promise<AdminResult> {
 
 // Invited (never set a password) → fresh invite link. Active → password reset link.
 export async function newLink(userId: number): Promise<AdminResult> {
-  const me = await owner()
+  const me = await admin()
   const u = await getUser(userId)
   if (!u) return { ok: false, message: 'User not found.' }
+  if (!canManageUser(me.role, u.role as Role)) return { ok: false, message: PROTECTED }
   if (u.status === 'disabled') return { ok: false, message: 'Enable this person first.' }
   const kind = u.status === 'invited' ? 'invite' : 'reset'
   const token = await createLinkToken(userId, kind)

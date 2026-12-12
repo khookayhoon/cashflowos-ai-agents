@@ -14,6 +14,16 @@ import { claim, executeClaimed, summarizeResult } from '@/lib/actions'
 import { editMessageReplyMarkup, sendMessage } from '@/lib/telegram'
 import { logRun } from '@/lib/runs'
 import { requireUser, logActivity } from '@/lib/auth'
+import { canDecide } from '@/lib/approval-limit'
+import { supabase } from '@/lib/supabase'
+
+// Owner/Manager: anything. Executive: within the RM limit for money actions (lib/approval-limit.ts).
+async function checkAllowed(role: Parameters<typeof canDecide>[0], id: number): Promise<string | null> {
+  const { data: row } = await supabase.from('agent_actions').select('agent_key,payload').eq('id', id).maybeSingle()
+  if (!row) return null // unknown / gone → the claim below reports "already handled"
+  const d = await canDecide(role, row)
+  return d.ok ? null : d.reason
+}
 
 // In-app decisions are made by the owner. Stamp their chat id if we know it.
 const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
@@ -21,8 +31,10 @@ const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_C
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
 export async function approveAction(id: number): Promise<{ ok: boolean; message: string }> {
-  // Only Owner / Manager may approve — checked HERE, not just by hiding the button.
-  const user = await requireUser(['owner', 'manager'])
+  // Checked HERE, not just by hiding the button.
+  const user = await requireUser(['owner', 'manager', 'executive'])
+  const blocked = await checkAllowed(user.role, id)
+  if (blocked) return { ok: false, message: blocked }
   const claimed = await claim(id, approverId(), 'executing')
   if (!claimed) {
     revalidatePath('/approvals')
@@ -49,7 +61,9 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
 }
 
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {
-  const user = await requireUser(['owner', 'manager'])
+  const user = await requireUser(['owner', 'manager', 'executive'])
+  const blocked = await checkAllowed(user.role, id)
+  if (blocked) return { ok: false, message: blocked }
   const claimed = await claim(id, approverId(), 'rejected')
   if (!claimed) {
     revalidatePath('/approvals')

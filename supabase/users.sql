@@ -7,7 +7,7 @@ create table if not exists app_users (
   id             bigint generated always as identity primary key,
   email          text        not null unique,
   name           text        not null default '',
-  role           text        not null check (role in ('owner','manager','staff','viewer')),
+  role           text        not null check (role in ('owner','manager','executive','advisor')),
   status         text        not null default 'invited' check (status in ('invited','active','disabled')),
   password_hash  text,
   invited_by     bigint references app_users(id) on delete set null,
@@ -55,4 +55,10 @@ alter table app_activity enable row level security;
 
 grant all on app_users, app_tokens, app_sessions, app_activity to service_role;
 grant all on all sequences in schema public to service_role;
+notify pgrst, 'reload schema';
+
+-- ── Roles v2 (Owner / Manager / Executive / Advisor) — safe to re-run ──
+alter table app_users drop constraint if exists app_users_role_check;
+update app_users set role = 'advisor' where role in ('staff','viewer');
+alter table app_users add constraint app_users_role_check check (role in ('owner','manager','executive','advisor'));
 notify pgrst, 'reload schema';

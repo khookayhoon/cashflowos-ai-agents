@@ -21,9 +21,9 @@ async function proposedCount(): Promise<number> {
 
 export default async function Dashboard() {
   const [rows, waiting, user] = await Promise.all([getRecords(), proposedCount(), getCurrentUser()])
-  const role = user?.role ?? 'viewer'
-  const showMoney = can.seeMoney(role)       // Staff: funnel only, no money totals
-  const canApprove = can.approve(role)      // Viewer: sees the count, no link to Approvals
+  const role = user?.role ?? 'advisor'
+  const showMoney = can.seeMoney(role)       // Advisors: funnel only, no money totals
+  const canApprove = can.approve(role)      // only roles that can approve get the link
   const funnel = getFunnel(rows)
 
   // ── The Money row ───────────────────────────────────────────────
@@ -46,7 +46,7 @@ export default async function Dashboard() {
       {/* Row 1 — the funnel (whole-business river) */}
       <FunnelBar funnel={funnel} />
 
-      {/* Row 2 — the money + the 🙋 count (hidden from Staff) */}
+      {/* Row 2 — the money + the 🙋 count (hidden from Advisors) */}
       {showMoney ? (<>
       <p className="rowlabel">The Money</p>
       <div className="grid">
