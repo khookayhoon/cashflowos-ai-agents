@@ -32,6 +32,7 @@ const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {
   user_enabled: d => `re-enabled ${d.email}`,
   user_removed: d => `removed ${d.email}`,
   approved: d => `approved action #${d.action_id} (${d.agent})${d.ok === false ? ' — but it failed' : ''}`,
+  kpi_targets_saved: d => `saved ${d.year} KPI targets (${d.cells} cells)`,
   dealer_sync: d => `synced dealer data (${d.sales} sales, ${d.orders} open orders, ${d.stock} stock)`,
   advisor_linked: d => (d.advisor ? `linked ${d.email} to advisor "${d.advisor}"` : `unlinked ${d.email} from their advisor`),
   proof_uploaded: d => `uploaded a ${String(d.kind ?? '').replace(/_/g, ' ')} proof (RM ${d.amount}) for ${d.chassis_no ?? d.rco_no}`,

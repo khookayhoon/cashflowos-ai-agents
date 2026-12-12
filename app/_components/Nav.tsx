@@ -35,6 +35,7 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/vault', label: 'Vault' },
   ] },
   { label: 'Admin', tabs: [
+    { href: '/targets', label: 'KPI Targets' },
     { href: '/admin', label: 'Team & Access' },
   ] },
 ]

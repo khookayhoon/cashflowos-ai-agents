@@ -1,0 +1,52 @@
+import Link from 'next/link'
+import type { KpiCard } from '@/lib/kpi'
+import { MONTHS } from '@/lib/kpi-defs'
+
+// Dashboard KPI scorecard (Owner / Manager / Executive). Pure presentation.
+const n = (v: number | null | undefined) => (v == null ? '—' : Number(v).toLocaleString('en-MY'))
+const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toLocaleString('en-MY')}`
+
+export default function KpiScorecard({ cards, month, canEdit }: { cards: KpiCard[]; month: number; canEdit: boolean }) {
+  const noTargets = cards.every(c => !c.hasTarget)
+  return (
+    <>
+      <p className="rowlabel">KPI scorecard — YTD to {MONTHS[month - 1]}</p>
+      {noTargets ? (
+        <div className="banner info">
+          No targets set yet.{canEdit ? <> <Link href="/targets">Enter this year&apos;s targets</Link> to see progress.</> : ' Ask the Owner or Manager to enter them.'}
+        </div>
+      ) : null}
+      <div className="kpi-grid">
+        {cards.map(c => (
+          <div key={c.key} className={`kpi-card ${c.onTrack === false ? 'behind' : c.onTrack ? 'ahead' : ''}`}>
+            <p className="kpi-label">{c.label}</p>
+            {c.kind === 'count' ? (
+              <>
+                <div className="kpi-main">
+                  <span className="kpi-pct">{c.pct == null ? '—' : `${c.pct}%`}</span>
+                  <span className="kpi-sub">of YTD target</span>
+                </div>
+                <div className="kpi-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, c.pct ?? 0)}%` }} /></div>
+                <p className="kpi-line">Actual <b>{n(c.actual)}</b> · Target <b>{n(c.target)}</b> {c.unit}</p>
+                {c.annualTarget != null ? <p className="kpi-foot">Full-year plan {n(c.annualTarget)}</p> : null}
+              </>
+            ) : (
+              <>
+                <div className="kpi-main">
+                  <span className="kpi-pct">{c.gapPoints == null ? '—' : `${signed(c.gapPoints)} pts`}</span>
+                  <span className="kpi-sub">YTD avg vs target</span>
+                </div>
+                <p className="kpi-line">YTD avg <b>{n(c.actual)}</b> · Target <b>{n(c.target)}</b></p>
+                <p className="kpi-foot">
+                  {c.latest ? <>Latest ({MONTHS[c.latest.month - 1]}): <b>{n(c.latest.value)}</b>{c.latestGap != null ? ` (${signed(c.latestGap)} pts)` : ''}</> : null}
+                </p>
+              </>
+            )}
+            {!c.hasActual ? <p className="kpi-wait">Waiting for data — {c.source}.</p> : null}
+            {!c.hasTarget && c.hasActual ? <p className="kpi-wait">No target set.</p> : null}
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}

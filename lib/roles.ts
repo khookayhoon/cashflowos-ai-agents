@@ -47,6 +47,7 @@ const PAGE_ACCESS: Record<string, Role[]> = {
   '/approvals': OME,
   '/employees': OME,
   '/admin': OM,
+  '/targets': OM,
 }
 
 export function canOpen(role: Role, pathname: string): boolean {

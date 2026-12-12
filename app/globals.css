@@ -403,3 +403,22 @@ code {
   .dt-proofs { align-items: flex-end; }
   .proof-form, .proof-reject { max-width: none; width: 100%; box-sizing: border-box; }
 }
+
+/* ===== KPI SCORECARD ===== */
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.kpi-card { background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--t-grey); border-radius: var(--r-13); padding: 14px; }
+.kpi-card.ahead { border-top-color: var(--t-black); }
+.kpi-card.behind { border-top-color: var(--t-red); }
+.kpi-label { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.kpi-main { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.kpi-pct { font-size: 26px; font-weight: 700; color: var(--ink); }
+.kpi-card.behind .kpi-pct { color: var(--t-red); }
+.kpi-sub { font-size: 12px; color: var(--ink-faint); }
+.kpi-bar { height: 6px; background: var(--t-light-grey); border-radius: 3px; margin: 8px 0; overflow: hidden; }
+.kpi-bar span { display: block; height: 100%; background: var(--t-black); }
+.kpi-card.behind .kpi-bar span { background: var(--t-red); }
+.kpi-line { margin: 6px 0 0; font-size: 13px; color: var(--ink); }
+.kpi-foot { margin: 4px 0 0; font-size: 12px; color: var(--ink-faint); min-height: 1em; }
+.kpi-wait { margin: 8px 0 0; font-size: 12px; color: var(--ink-faint); font-style: italic; }
+.tgt-tbl input { width: 70px; padding: 6px 7px; border: 1px solid var(--t-grey); border-radius: 6px; font-size: 13px; font-family: inherit; }
+.tgt-wrap { overflow-x: auto; }

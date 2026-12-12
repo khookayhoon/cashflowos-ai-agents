@@ -1,0 +1,83 @@
+import 'server-only'
+import { supabase } from './supabase'
+import { KPIS, type KpiDef } from './kpi-defs'
+
+// Builds the Dashboard KPI scorecard for a year (Malaysia time, up to this month).
+
+export type KpiCard = KpiDef & {
+  hasTarget: boolean
+  hasActual: boolean
+  target: number | null        // count: YTD target (Jan..this month); score: yearly target
+  annualTarget: number | null  // count only
+  actual: number | null        // count: YTD sum; score: YTD average
+  latest: { month: number; value: number } | null // score only
+  pct: number | null           // count: actual / YTD target × 100
+  gapPoints: number | null     // score: YTD average − target
+  latestGap: number | null     // score: latest − target
+  onTrack: boolean | null
+}
+
+export function nowMY() {
+  const d = new Date(Date.now() + 8 * 3600_000)
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 }
+}
+
+async function ytdVehicleSales(year: number, month: number): Promise<number[]> {
+  // monthly counts of invoiced cars, Jan..month
+  const out = Array(12).fill(0) as number[]
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('dealer_sales').select('invoice_date')
+      .gte('invoice_date', `${year}-01-01`).lte('invoice_date', `${year}-12-31`)
+      .range(from, from + 999)
+    if (error || !data) break
+    for (const r of data) if (r.invoice_date) out[Number(String(r.invoice_date).slice(5, 7)) - 1]++
+    if (data.length < 1000) break
+  }
+  return out.slice(0, month)
+}
+
+export async function getScorecard(year = nowMY().year): Promise<{ year: number; month: number; cards: KpiCard[] }> {
+  const now = nowMY()
+  const month = year < now.year ? 12 : now.month
+  const [{ data: targets }, { data: actuals }, salesByMonth] = await Promise.all([
+    supabase.from('kpi_targets').select('month,metric,target').eq('year', year),
+    supabase.from('kpi_actuals').select('month,metric,value').eq('year', year).lte('month', month),
+    ytdVehicleSales(year, month),
+  ])
+  const t = targets ?? []
+  const a = actuals ?? []
+
+  const cards = KPIS.map((def): KpiCard => {
+    const base: KpiCard = { ...def, hasTarget: false, hasActual: false, target: null, annualTarget: null, actual: null, latest: null, pct: null, gapPoints: null, latestGap: null, onTrack: null }
+    if (def.kind === 'count') {
+      const monthly = t.filter(r => r.metric === def.key && r.month >= 1)
+      const annual = monthly.reduce((s, r) => s + Number(r.target), 0)
+      const ytdTarget = monthly.filter(r => r.month <= month).reduce((s, r) => s + Number(r.target), 0)
+      let actual: number | null
+      if (def.key === 'oap_sales') actual = salesByMonth.reduce((s, n) => s + n, 0)
+      else {
+        const rows = a.filter(r => r.metric === def.key)
+        actual = rows.length ? rows.reduce((s, r) => s + Number(r.value), 0) : null
+      }
+      const hasTarget = monthly.length > 0 && ytdTarget > 0
+      const pct = hasTarget && actual != null ? Math.round((actual / ytdTarget) * 1000) / 10 : null
+      return { ...base, hasTarget, hasActual: actual != null, target: hasTarget ? ytdTarget : null, annualTarget: monthly.length ? annual : null, actual, pct, onTrack: pct == null ? null : pct >= 100 }
+    }
+    // score
+    const tg = t.find(r => r.metric === def.key && r.month === 0)
+    const rows = a.filter(r => r.metric === def.key).sort((x, y) => x.month - y.month)
+    const avg = rows.length ? Math.round((rows.reduce((s, r) => s + Number(r.value), 0) / rows.length) * 10) / 10 : null
+    const last = rows.length ? { month: rows[rows.length - 1].month, value: Number(rows[rows.length - 1].value) } : null
+    const target = tg ? Number(tg.target) : null
+    const gap = target != null && avg != null ? Math.round((avg - target) * 10) / 10 : null
+    const latestGap = target != null && last ? Math.round((last.value - target) * 10) / 10 : null
+    return { ...base, hasTarget: target != null, hasActual: avg != null, target, actual: avg, latest: last, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0 }
+  })
+  return { year, month, cards }
+}
+
+export async function getTargets(year: number) {
+  const { data } = await supabase.from('kpi_targets').select('month,metric,target').eq('year', year)
+  return (data ?? []) as { month: number; metric: string; target: number }[]
+}
