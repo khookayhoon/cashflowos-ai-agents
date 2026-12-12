@@ -81,6 +81,35 @@ export async function sendMessage(chatId: string | number, text: string) {
   }
 }
 
+// Like sendMessage, but tells you whether Telegram really accepted it (used by
+// the daily brief so a failed send isn't logged as "sent"). 15s timeout. If
+// Telegram rejects the HTML formatting, it retries once as plain text.
+export async function sendMessageChecked(chatId: string | number, text: string): Promise<{ ok: boolean; error?: string }> {
+  const url = api('sendMessage')
+  if (!url) return { ok: false, error: 'TELEGRAM_BOT_TOKEN not set' }
+  const post = async (body: Record<string, unknown>) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, ...body }),
+      signal: AbortSignal.timeout(15000),
+    })
+    const j = await res.json().catch(() => ({}))
+    return { ok: res.ok && j.ok === true, error: j.description as string | undefined }
+  }
+  try {
+    const first = await post({ text, parse_mode: 'HTML' })
+    if (first.ok) return first
+    if (/parse entities|can't parse|unsupported start tag/i.test(first.error ?? '')) {
+      const plain = text.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+      return await post({ text: plain })
+    }
+    return first
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) }
+  }
+}
+
 // Send a message with Approve/Reject (or any) inline buttons. RETURNS the sent
 // message_id so the caller can store it on the agent_actions row — the in-app
 // approve path needs it to strip these same buttons via editMessageReplyMarkup.

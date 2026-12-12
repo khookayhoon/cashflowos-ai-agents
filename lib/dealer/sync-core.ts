@@ -13,7 +13,7 @@ import { DISBURSEMENT_CUTOFF } from './types'
 
 export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?: string }
 export type SyncSummary = {
-  files: { name: string; kind: DealerFileKind | null; used: boolean }[]
+  files: { name: string; kind: DealerFileKind | null; used: boolean; modifiedTime?: string }[]
   sales?: number
   orders?: { active: number; closed: number }
   stock?: { active: number; gone: number }
@@ -124,7 +124,7 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     const pick = new Map<DealerFileKind, SyncFile>()
     for (const f of files) {
       const kind = detectKind(f.name)
-      summary.files.push({ name: f.name, kind, used: false })
+      summary.files.push({ name: f.name, kind, used: false, modifiedTime: f.modifiedTime })
       if (!kind) continue
       const cur = pick.get(kind)
       if (!cur || String(f.modifiedTime ?? f.name) > String(cur.modifiedTime ?? cur.name)) pick.set(kind, f)
