@@ -1,66 +1,19 @@
-'use client'
-import { useState } from 'react'
+import { redirect } from 'next/navigation'
+import { getCurrentUser, hasAnyUser } from '@/lib/auth'
+import LoginForm from './LoginForm'
 
-// The lock screen. One passcode field, friendly copy. On success the server sets
-// the session cookie and we send you to your HQ. This page is EXCLUDED from the
-// passcode gate in proxy.ts (you can't log in through a locked login page).
-export default function Login() {
-  const [passcode, setPasscode] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+export const dynamic = 'force-dynamic'
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode }),
-      })
-      const body = await res.json().catch(() => ({}))
-      if (res.ok && body.ok) {
-        window.location.href = '/'
-        return
-      }
-      if (body.reason === 'no_passcode_set') {
-        setError("No passcode is set yet, so there's nothing to unlock — just open the app.")
-      } else {
-        setError("That code didn't match. Try again.")
-      }
-    } catch {
-      setError('Something went wrong reaching the server. Check your connection and try again.')
-    } finally {
-      setBusy(false)
-    }
+// The login screen. Before anyone has an account it shows FIRST-TIME SETUP
+// (old passcode → create the Owner). After that: email + password.
+export default async function Login() {
+  if (await getCurrentUser()) redirect('/')
+  let setup = false
+  let problem = ''
+  try {
+    setup = !(await hasAnyUser())
+  } catch (e: any) {
+    problem = e?.message ?? 'Could not reach the database.'
   }
-
-  return (
-    <div className="login-wrap">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand" style={{ marginBottom: 8 }}>
-          <img className="logo" src="/icons/logo.svg" alt="" aria-hidden="true" /> KKH OS
-        </div>
-        <h1 className="ph" style={{ fontSize: 18 }}>Enter your passcode</h1>
-        <p className="cap" style={{ margin: '4px 0 16px' }}>
-          A lock on the door, not bank-grade security — just enough to keep your numbers private.
-        </p>
-        <input
-          className="login-input"
-          type="password"
-          inputMode="text"
-          autoComplete="current-password"
-          placeholder="Passcode"
-          value={passcode}
-          onChange={e => setPasscode(e.target.value)}
-          autoFocus
-        />
-        {error ? <p className="login-error">{error}</p> : null}
-        <button className="btn" type="submit" disabled={busy || !passcode} style={{ width: '100%', marginTop: 12 }}>
-          {busy ? 'Checking…' : 'Unlock'}
-        </button>
-      </form>
-    </div>
-  )
+  return <LoginForm setup={setup} problem={problem} />
 }

@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { logout } from './UserPanel'
 
 // The slide-up "More" sheet for phones. Holds the tabs that don't fit on the
 // bottom bar, so every one of the 10 sections stays reachable on a phone.
@@ -9,10 +10,12 @@ export type MoreTab = { href: string; label: string; ico: string }
 
 export default function MoreSheet({
   tabs,
+  name,
   open,
   onClose,
 }: {
   tabs: MoreTab[]
+  name: string
   open: boolean
   onClose: () => void
 }) {
@@ -42,6 +45,8 @@ export default function MoreSheet({
             </Link>
           ))}
         </div>
+        <p className="ms-user">Logged in as <b>{name}</b></p>
+        <button type="button" className="ms-close ms-logout" onClick={logout}>Log out</button>
         <button type="button" className="ms-close" onClick={onClose}>Close</button>
       </div>
     </div>

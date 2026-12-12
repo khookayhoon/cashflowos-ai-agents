@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { canOpen, type Role } from '@/lib/roles'
 
 // 👉 The desktop sidebar tabs, grouped under micro-cap section labels.
 //    Adding a tab? Add ONE line to the right group here, add the SAME tab to
@@ -28,6 +29,9 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/employees', label: 'AI Employees' },
     { href: '/vault', label: 'Vault' },
   ] },
+  { label: 'Admin', tabs: [
+    { href: '/admin', label: 'Team & Access' },
+  ] },
 ]
 
 // Flat list kept for anything that wants every tab in one array.
@@ -36,11 +40,15 @@ export const TABS = NAV_GROUPS.flatMap(g => g.tabs)
 // `pendingCount` is an optional seam: pass it (from a server component that
 // already knows the number) to show the clay 🙋 badge on Approvals. We never
 // fetch here — a client nav must stay free of its own server round-trips.
-export default function Nav({ pendingCount }: { pendingCount?: number }) {
+// Only tabs this person's role can open are shown (see lib/roles.ts).
+export default function Nav({ role, pendingCount }: { role: Role; pendingCount?: number }) {
   const path = usePathname()
+  const groups = NAV_GROUPS
+    .map(g => ({ ...g, tabs: g.tabs.filter(t => canOpen(role, t.href)) }))
+    .filter(g => g.tabs.length > 0)
   return (
     <nav className="nav">
-      {NAV_GROUPS.map(group => (
+      {groups.map(group => (
         <div className="nav-group" key={group.label}>
           <p className="nav-label">{group.label}</p>
           {group.tabs.map(t => (

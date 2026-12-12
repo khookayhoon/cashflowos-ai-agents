@@ -1,36 +1,46 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { lookupSession, SESSION_COOKIE } from '@/lib/session-core'
+import { canOpen } from '@/lib/roles'
 
 // 🔒 Don't edit — this keeps your robot safe.
-// The passcode gate. In Next 16 this file is called `proxy.ts` (the old name
-// `middleware.ts` is deprecated and would print scary warnings for beginners).
-//
-// It's "a lock on the door, not bank-grade auth": if APP_PASSCODE is set and the
-// visitor has no session cookie, we bounce them to /login. If APP_PASSCODE is NOT
-// set, we DON'T gate anything — the app shows a calm setup banner instead, so a
-// half-configured clone never locks you out of your own HQ.
-export function proxy(req: NextRequest) {
-  const passcode = (process.env.APP_PASSCODE ?? '').trim()
-  if (!passcode) return NextResponse.next()          // no lock installed → open door
+// The page lock (Next 16 calls this file `proxy.ts`). Every page request:
+//   1) no valid session (missing, expired, or user disabled) → /login
+//   2) logged in but your ROLE can't open this page          → back to Dashboard
+// The session is checked against the database each time, so disabling a user in
+// Admin locks them out on their very next click. Server actions ALSO re-check
+// permissions themselves (lib/auth.ts requireUser) — this lock is the first line.
+export async function proxy(req: NextRequest) {
+  const token = req.cookies.get(SESSION_COOKIE)?.value
+  const session = await lookupSession(token)
 
-  const session = req.cookies.get('cfo_session')?.value
-  if (session) return NextResponse.next()            // has the opaque session cookie → allow
+  if (!session) {
+    const url = req.nextUrl.clone()
+    url.pathname = '/login'
+    url.search = ''
+    const res = NextResponse.redirect(url)
+    if (token) res.cookies.delete(SESSION_COOKIE) // stale cookie → clear it
+    return res
+  }
 
-  const url = req.nextUrl.clone()
-  url.pathname = '/login'
-  return NextResponse.redirect(url)
+  if (!canOpen(session.user.role, req.nextUrl.pathname)) {
+    const url = req.nextUrl.clone()
+    url.pathname = '/'
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
+  return NextResponse.next()
 }
 
-// The matcher protects every page EXCEPT the ones below, which must stay reachable
-// without the cookie:
-//   • /login, /api/login      — you can't log in through a locked login page
-//   • /api/telegram           — Telegram's webhook (has its own secret-header guard)
-//   • /api/cron-daily         — the daily cron (has its own fail-closed Bearer guard)
-//   • /manifest.webmanifest   — the REAL PWA manifest (app/manifest.ts serves HERE);
-//     /manifest.json          — belt-and-braces extra so install never silently breaks
-//   • /icons/*, /favicon.ico, /_next/* — static assets the install/render needs
-// A single missed exclusion here = a locked webhook on class day, so this list is tested.
+// The lock covers every page EXCEPT these, which must work without logging in:
+//   • /login, /api/login, /api/logout     — the login screen and its endpoints
+//   • /invite/*, /api/invite              — "set your password" links for new staff
+//   • /api/telegram                       — Telegram's webhook (own secret-header guard)
+//   • /api/cron-daily                     — the daily cron (own Bearer guard)
+//   • /manifest.webmanifest, /manifest.json, /icons/*, /favicon.ico, /_next/*
+//                                         — what Add-to-Home-Screen and page rendering need
 export const config = {
   matcher: [
-    '/((?!login|api/login|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
+    '/((?!login|api/login|api/logout|invite|api/invite|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico).*)',
   ],
 }

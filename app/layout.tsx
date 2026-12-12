@@ -3,7 +3,10 @@ import type { Metadata, Viewport } from 'next'
 import Nav from './_components/Nav'
 import BottomNav from './_components/BottomNav'
 import ConnStatus from './_components/ConnStatus'
+import UserPanel from './_components/UserPanel'
 import { getPendingCount } from '@/lib/records'
+import { getCurrentUser } from '@/lib/auth'
+import { can } from '@/lib/roles'
 
 export const metadata: Metadata = {
   title: 'KKH OS',
@@ -21,21 +24,33 @@ export const viewport: Viewport = {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const pending = await getPendingCount()
+  const user = await getCurrentUser()
+
+  // Not logged in → only the login / invite screens can render here (proxy.ts
+  // sends everything else to /login), so show them without the app chrome.
+  if (!user) {
+    return (
+      <html lang="en">
+        <body suppressHydrationWarning>{children}</body>
+      </html>
+    )
+  }
+
+  const pending = can.approve(user.role) ? await getPendingCount() : 0
   return (
     <html lang="en">
-      <body>
+      <body suppressHydrationWarning>
         <div className="app">
           {/* Desktop sidebar — hidden on phones (BottomNav takes over ≤768px). */}
           <aside className="side">
             <div className="brand"><img className="logo" src="/icons/logo.svg" alt="" aria-hidden="true" /> KKH OS</div>
-            <Nav pendingCount={pending} />
-            <p className="hint">One <code>records</code> table behind every tab. Your robots live in <code>agents/</code>.</p>
+            <UserPanel name={user.name} email={user.email} role={user.role} />
+            <Nav role={user.role} pendingCount={pending} />
           </aside>
           <main className="main"><ConnStatus />{children}</main>
         </div>
         {/* Phone bottom bar — hidden on desktop. */}
-        <BottomNav />
+        <BottomNav role={user.role} name={user.name || user.email} />
       </body>
     </html>
   )

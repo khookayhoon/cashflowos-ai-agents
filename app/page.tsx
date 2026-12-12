@@ -2,6 +2,8 @@ import { getRecords, getFunnel, rm } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
+import { getCurrentUser } from '@/lib/auth'
+import { can } from '@/lib/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +20,10 @@ async function proposedCount(): Promise<number> {
 }
 
 export default async function Dashboard() {
-  const [rows, waiting] = await Promise.all([getRecords(), proposedCount()])
+  const [rows, waiting, user] = await Promise.all([getRecords(), proposedCount(), getCurrentUser()])
+  const role = user?.role ?? 'viewer'
+  const showMoney = can.seeMoney(role)       // Staff: funnel only, no money totals
+  const canApprove = can.approve(role)      // Viewer: sees the count, no link to Approvals
   const funnel = getFunnel(rows)
 
   // ── The Money row ───────────────────────────────────────────────
@@ -36,20 +41,22 @@ export default async function Dashboard() {
   return (
     <>
       <h1 className="ph">Dashboard</h1>
-      <p className="cap">The river, the money, and what needs your YES.</p>
+      <p className="cap">{showMoney ? 'The river, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
 
       {/* Row 1 — the funnel (whole-business river) */}
       <FunnelBar funnel={funnel} />
 
-      {/* Row 2 — the money + the 🙋 count */}
+      {/* Row 2 — the money + the 🙋 count (hidden from Staff) */}
+      {showMoney ? (<>
       <p className="rowlabel">The Money</p>
       <div className="grid">
         <Stat label="Cash In" value={rm(cashIn)} />
         <Stat label="Cash Out" value={rm(cashOut)} />
         <Stat label="Net" value={rm(net)} />
         <Stat label="Who Owes Me" value={rm(owed)} />
-        <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" />
+        <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href={canApprove ? '/approvals' : undefined} />
       </div>
+      </>) : null}
     </>
   )
 }

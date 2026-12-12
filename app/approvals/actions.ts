@@ -13,6 +13,7 @@ import { revalidatePath } from 'next/cache'
 import { claim, executeClaimed, summarizeResult } from '@/lib/actions'
 import { editMessageReplyMarkup, sendMessage } from '@/lib/telegram'
 import { logRun } from '@/lib/runs'
+import { requireUser, logActivity } from '@/lib/auth'
 
 // In-app decisions are made by the owner. Stamp their chat id if we know it.
 const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
@@ -20,6 +21,8 @@ const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_C
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
 export async function approveAction(id: number): Promise<{ ok: boolean; message: string }> {
+  // Only Owner / Manager may approve — checked HERE, not just by hiding the button.
+  const user = await requireUser(['owner', 'manager'])
   const claimed = await claim(id, approverId(), 'executing')
   if (!claimed) {
     revalidatePath('/approvals')
@@ -28,9 +31,10 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
   // Keep the Telegram message in sync: strip its buttons + note the app decision.
   if (claimed.notify_chat_id && claimed.notify_message_id) {
     await editMessageReplyMarkup(claimed.notify_chat_id, claimed.notify_message_id)
-    await sendMessage(claimed.notify_chat_id, 'Approved in the app ✅ — running…')
+    await sendMessage(claimed.notify_chat_id, `Approved in the app by ${user.name || user.email} ✅ — running…`)
   }
   const outcome = await executeClaimed(claimed)
+  await logActivity(user, 'approved', { action_id: id, agent: claimed.agent_key, ok: outcome.ok })
   if (claimed.notify_chat_id) {
     await sendMessage(
       claimed.notify_chat_id,
@@ -45,6 +49,7 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
 }
 
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser(['owner', 'manager'])
   const claimed = await claim(id, approverId(), 'rejected')
   if (!claimed) {
     revalidatePath('/approvals')
@@ -52,9 +57,10 @@ export async function rejectAction(id: number): Promise<{ ok: boolean; message: 
   }
   if (claimed.notify_chat_id && claimed.notify_message_id) {
     await editMessageReplyMarkup(claimed.notify_chat_id, claimed.notify_message_id)
-    await sendMessage(claimed.notify_chat_id, '❌ Rejected in the app — nothing was done.')
+    await sendMessage(claimed.notify_chat_id, `❌ Rejected in the app by ${user.name || user.email} — nothing was done.`)
   }
-  await logRun(claimed.agent_key, 'rejected', { action_id: id, by: approverId() ?? 'app' })
+  await logRun(claimed.agent_key, 'rejected', { action_id: id, by: user.email })
+  await logActivity(user, 'rejected', { action_id: id, agent: claimed.agent_key })
   revalidatePath('/approvals')
   return { ok: true, message: 'Rejected — nothing was done.' }
 }

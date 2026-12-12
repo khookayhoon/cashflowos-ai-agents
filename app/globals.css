@@ -285,3 +285,87 @@ code {
 
 /* ---- Two-row dashboard: money row lives in .grid; funnel above it ---- */
 .rowlabel { font-size: 13px; color: var(--ink-soft); font-weight: 600; margin: 0 0 10px; }
+
+/* ============================================================
+   TEAM LOGINS — login forms, sidebar user panel
+   ============================================================ */
+.login-input + .login-input { margin-top: 10px; }
+.userpanel { display: flex; align-items: center; gap: 10px; padding: 10px; margin: -6px 0 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-13); }
+.up-avatar { width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%; background: #1B1F2B; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.up-text { min-width: 0; flex: 1; }
+.up-name { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-role { margin: 2px 0 0; font-size: 11.5px; color: var(--ink-soft); display: flex; align-items: center; gap: 5px; }
+.up-dot { width: 7px; height: 7px; border-radius: 50%; background: #00a65a; }
+.up-out { border: none; background: none; color: var(--ink-faint); font-size: 11.5px; cursor: pointer; padding: 0; margin-top: 3px; font-family: inherit; }
+.up-out:hover { color: var(--clay-deep); text-decoration: underline; }
+.ms-user { text-align: center; font-size: 13px; color: var(--ink-soft); margin: 14px 0 0; }
+.ms-logout { margin-bottom: 8px; }
+
+/* ============================================================
+   ADMIN TAB — AdminLTE-style info boxes + boxes
+   ============================================================ */
+.ph-sub { font-size: 14px; font-weight: 400; color: var(--ink-faint); margin-left: 6px; }
+.ibox-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+@media (max-width: 1150px) { .ibox-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ibox { display: flex; min-height: 86px; background: #fff; border-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.12); overflow: hidden; }
+.ibox-icon { width: 74px; flex-shrink: 0; display: grid; place-items: center; color: #fff; }
+.ibox-icon svg { width: 40px; height: 40px; }
+.ibox-icon.aqua { background: #00c0ef; } .ibox-icon.green { background: #00a65a; }
+.ibox-icon.yellow { background: #f39c12; } .ibox-icon.red { background: #dd4b39; }
+.ibox-content { padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.ibox-text { font-size: 12.5px; text-transform: uppercase; color: #333; letter-spacing: .02em; }
+.ibox-number { font-size: 24px; font-weight: 700; color: #111; margin-top: 2px; }
+
+.abox { background: #fff; border-radius: 3px; border-top: 3px solid #d2d6de; box-shadow: 0 1px 2px rgba(0,0,0,.12); margin-bottom: 18px; }
+.abox.aqua { border-top-color: #00c0ef; } .abox.green { border-top-color: #00a65a; }
+.abox.yellow { border-top-color: #f39c12; } .abox.red { border-top-color: #dd4b39; }
+.abox-h { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid #f0f0f0; }
+.abox-h h2 { margin: 0; font-size: 17px; font-weight: 400; color: #444; }
+.abox-count { font-size: 12px; color: #777; background: #f4f4f4; padding: 2px 8px; border-radius: 10px; }
+.abox-b { padding: 14px; }
+.abox-b.flush { padding: 0; }
+.abox-b.flush .tbl { border: none; border-radius: 0; }
+
+.abox-alert { position: relative; border-radius: 3px; padding: 12px 40px 12px 14px; margin-bottom: 18px; font-size: 14px; }
+.abox-alert p { margin: 0; }
+.abox-alert.ok { background: #e6f6ee; border-left: 4px solid #00a65a; color: #1d5b3c; }
+.abox-alert.bad { background: #fbeae7; border-left: 4px solid #dd4b39; color: #8a2c1f; }
+.abox-x { position: absolute; top: 6px; right: 8px; border: none; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: inherit; opacity: .6; }
+.linkbox { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.linkbox input { flex: 1; min-width: 220px; padding: 8px 10px; border: 1px solid #cfd6d2; border-radius: var(--r-8); font-size: 13px; background: #fff; color: #222; }
+.linkbox .btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+.invite-form { display: grid; grid-template-columns: 1fr 1.3fr 150px auto; gap: 10px; align-items: end; }
+.invite-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #555; font-weight: 600; }
+.invite-form input, .invite-form select, .role-select { padding: 8px 10px; border: 1px solid #d2d6de; border-radius: 3px; font-size: 14px; font-family: inherit; background: #fff; color: #222; }
+.invite-blurb { grid-column: 1 / -1; margin: 0; }
+
+.admin-tbl td { vertical-align: middle; }
+.you { color: var(--ink-faint); font-size: 12px; }
+.row-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mini { border: 1px solid #d2d6de; background: #f4f4f4; color: #444; border-radius: 3px; padding: 4px 9px; font-size: 12px; cursor: pointer; font-family: inherit; }
+.mini:hover:not(:disabled) { background: #e7e7e7; }
+.mini:disabled { opacity: .5; cursor: default; }
+.mini.warn { background: #fdf3e2; border-color: #f3c27a; color: #8a5a0c; }
+.mini.danger { background: #fbeae7; border-color: #ec9f93; color: #a2341f; }
+.pill.st-active { background: #e6f6ee; color: #1d6b45; }
+.pill.st-invited { background: #fdf3e2; color: #8a5a0c; }
+.pill.st-disabled { background: #fbeae7; color: #a2341f; }
+
+.role-guide { margin: 0; padding-left: 18px; font-size: 14px; color: #444; line-height: 1.8; }
+.activity { list-style: none; margin: 0; padding: 0; max-height: 380px; overflow-y: auto; }
+.activity li { display: flex; gap: 14px; padding: 9px 14px; border-bottom: 1px solid #f2f2f2; font-size: 13.5px; color: #333; }
+.activity li.warn { background: #fff8f6; }
+.act-when { color: #888; white-space: nowrap; min-width: 110px; font-size: 12.5px; }
+
+@media (max-width: 768px) {
+  .invite-form { grid-template-columns: 1fr; }
+  .ibox-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ibox { min-height: 70px; }
+  .ibox-icon { width: 54px; }
+  .ibox-icon svg { width: 28px; height: 28px; }
+  .ibox-content { padding: 8px 10px; }
+  .ibox-text { font-size: 10.5px; }
+  .ibox-number { font-size: 20px; }
+  .activity li { flex-direction: column; gap: 2px; }
+}

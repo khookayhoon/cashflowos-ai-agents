@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import MoreSheet, { type MoreTab } from './MoreSheet'
+import { canOpen, type Role } from '@/lib/roles'
 
 // 👉 The phone bottom bar (shown ≤768px). Four thumb-size primary tabs + a
 //    "More" button that opens the slide-up sheet with everything else, so all
@@ -22,16 +23,22 @@ const MORE: MoreTab[] = [
   { href: '/tasks', label: 'Tasks', ico: '✅' },
   { href: '/employees', label: 'AI Employees', ico: '🤖' },
   { href: '/vault', label: 'Vault', ico: '🗄️' },
+  { href: '/admin', label: 'Team & Access', ico: '🛡️' },
 ]
 
-export default function BottomNav() {
+// Only tabs this person's role can open. If some primary tabs are hidden (e.g.
+// Staff can't see money), the first allowed More tabs move up to fill the bar.
+export default function BottomNav({ role, name }: { role: Role; name: string }) {
   const path = usePathname()
   const [moreOpen, setMoreOpen] = useState(false)
-  const moreActive = MORE.some(t => t.href === path)
+  const allowed = [...PRIMARY, ...MORE].filter(t => canOpen(role, t.href))
+  const primary = allowed.slice(0, 4)
+  const more = allowed.slice(4)
+  const moreActive = more.some(t => t.href === path)
   return (
     <>
       <nav className="bottomnav">
-        {PRIMARY.map(t => (
+        {primary.map(t => (
           <Link
             key={t.href}
             href={t.href}
@@ -53,7 +60,7 @@ export default function BottomNav() {
           More
         </button>
       </nav>
-      <MoreSheet tabs={MORE} open={moreOpen} onClose={() => setMoreOpen(false)} />
+      <MoreSheet tabs={more} name={name} open={moreOpen} onClose={() => setMoreOpen(false)} />
     </>
   )
 }
