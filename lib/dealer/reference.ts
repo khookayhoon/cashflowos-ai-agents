@@ -83,7 +83,7 @@ export function parseMasterReference(buf: Buffer | Uint8Array) {
     for (const r of o.rows) {
       const code = str(pick(r, o.idx('Outlet Code')))?.toUpperCase()
       if (!code) continue
-      outlets.push({ outlet_code: code, outlet_name: str(pick(r, o.idx('Outlet Name'))), note: str(pick(r, o.idx('Note'))) })
+      outlets.push({ outlet_code: code, outlet_name: str(pick(r, o.idx('Display Name') >= 0 ? o.idx('Display Name') : o.idx('Outlet Name'))), note: str(pick(r, o.idx('Note'))) })
     }
   }
   return { advisors: dedupe(advisors, r => r.short_name.toUpperCase()), models: dedupe(models, r => r.model_code), outlets: dedupe(outlets, r => r.outlet_code), hasOutletsTab: wb.SheetNames.some(n => n.trim().toLowerCase() === 'outlets') }

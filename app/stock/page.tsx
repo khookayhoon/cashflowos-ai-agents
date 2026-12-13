@@ -50,7 +50,7 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
               <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
                 <td data-label="Type"><span className={`pill ${TYPE_PILL[c.type] ?? ''}`}>{TYPE_LABEL[c.type]}</span></td>
                 <td data-label="Month">{fmtYm(c.month)}</td>
-                <td data-label="From" className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''}>{c.from_name ?? '—'}</td>
+                <td data-label="From" className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''} title={c.from_name ?? ''}>{c.from_code ?? '—'}</td>
                 <td data-label="Model"><b>{c.group}</b></td>
                 <td data-label="Model Code">{c.model_code ?? '—'}</td>
                 <td data-label="Colour">{c.colour ?? '—'}</td>
@@ -81,53 +81,72 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
   )
 }
 
-export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string; model?: string }> }) {
+export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string; model?: string; fdp?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
   const sp = await searchParams
   const type = (TYPES as string[]).includes(sp.type ?? '') ? (sp.type as string) : ''
   const tag = ['free', 'tagged', 'out'].includes(sp.tag ?? '') ? (sp.tag as string) : ''
   const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
+  const tab: 'n' | 'n1' = sp.fdp === 'n1' ? 'n1' : 'n'
   const canTag = user.role === 'owner' || user.role === 'manager'
 
-  const [{ cars: allCars, nextCars: allNext, swaps, openBookings, outlets, month, nextMonth }, adv] = await Promise.all([getStockList(user), getAdvisors()])
+  const [{ cars: nCars, nextCars: n1Cars, swaps, openBookings, outlets, month, nextMonth }, adv] = await Promise.all([getStockList(user), getAdvisors()])
   const outletOpts = outlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
+  const allCars = tab === 'n' ? nCars : n1Cars
   const modelCounts = emptyCounts()
   for (const c of allCars) modelCounts[c.group]++
   const cars = model ? allCars.filter(c => c.group === model) : allCars
-  const nextCars = model ? allNext.filter(c => c.group === model) : allNext
   const count = (t: string) => cars.filter(c => c.type === t).length
   const free = cars.filter(isFfs).length
   const out = cars.filter(isOut).length
-  const pass = (c: StockCar) => {
+  const rows = cars.filter(c => {
     if (type && c.type !== type) return false
     if (tag === 'free' && !isFfs(c)) return false
     if (tag === 'tagged' && !c.rco) return false
     if (tag === 'out' && !isOut(c)) return false
     return true
-  }
-  const rows = cars.filter(pass)
-  const nextRows = nextCars.filter(pass)
+  })
   const short = (n: string | null) => (n ? adv.short(n) : '—')
   const cur = longYm(month), nxt = longYm(nextMonth)
+  const href = (t: 'n' | 'n1') => {
+    const q = new URLSearchParams()
+    if (t === 'n1') q.set('fdp', 'n1')
+    if (model) q.set('model', model)
+    if (type) q.set('type', type)
+    if (tag) q.set('tag', tag)
+    const qs = q.toString()
+    return `/stock${qs ? `?${qs}` : ''}`
+  }
 
   return (
     <>
       <h1 className="ph">Stock 🏷️</h1>
       <p className="cap">Ready stock, cars on the way and FDP allocation — sorted by model code. A car with no booking is FFS.</p>
 
+      <nav className="stock-tabs" aria-label="FDP month">
+        <Link href={href('n')} className={tab === 'n' ? 'on' : ''} aria-current={tab === 'n' ? 'page' : undefined}>
+          N month FDP <span>{cur} · {nCars.length}</span>
+        </Link>
+        <Link href={href('n1')} className={tab === 'n1' ? 'on' : ''} aria-current={tab === 'n1' ? 'page' : undefined}>
+          N+1 month FDP <span>{nxt} · {n1Cars.length || 'not received'}</span>
+        </Link>
+      </nav>
+
       <div className="grid">
-        <Stat label="Ready stock" value={count('STOCK')} />
-        <Stat label="In transit" value={count('IN_TRANSIT')} />
-        <Stat label={`FDP ${fmtYm(month)}`} value={count('FDP')} />
+        {tab === 'n' ? <>
+          <Stat label="Ready stock" value={count('STOCK')} />
+          <Stat label="In transit" value={count('IN_TRANSIT')} />
+          <Stat label={`FDP ${fmtYm(month)}`} value={count('FDP')} />
+        </> : <Stat label={`FDP ${fmtYm(nextMonth)}`} value={cars.length} />}
         <Stat label="FFS (free)" value={free} />
         <Stat label="Tagged" value={cars.length - free - out} />
         <Stat label="Transfer out" value={out} />
-        <Stat label={`FDP ${fmtYm(nextMonth)}`} value={nextCars.length} />
       </div>
 
-      <ModelPills path="/stock" counts={modelCounts} active={model} params={{ type, tag }} />
+      <ModelPills path="/stock" counts={modelCounts} active={model} params={{ type, tag, ...(tab === 'n1' ? { fdp: 'n1' } : {}) }} />
 
       <form className="dt-filter" method="get">
+        {tab === 'n1' ? <input type="hidden" name="fdp" value="n1" /> : null}
         {model ? <input type="hidden" name="model" value={model} /> : null}
         <label htmlFor="stock-type" className="sr">Stock type</label>
         <select id="stock-type" name="type" defaultValue={type}>
@@ -142,14 +161,16 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
           <option value="out">Transfer out</option>
         </select>
         <button type="submit" className="btn">Filter</button>
-        {type || tag || model ? <Link href="/stock" className="btn ghost">Clear</Link> : null}
+        {type || tag || model ? <Link href={href(tab).split('?')[0] + (tab === 'n1' ? '?fdp=n1' : '')} className="btn ghost">Clear</Link> : null}
       </form>
 
-      <h2 className="stock-h">FDP {cur} Stock Support and Allocation</h2>
+      <h2 className="stock-h">{tab === 'n' ? `N month FDP — ${cur}` : `N+1 month FDP — ${nxt}`}</h2>
       {allCars.length === 0 ? (
-        <div className="empty">No stock yet — it’ll appear here after the first sync from Drive.</div>
+        <div className="empty">{tab === 'n'
+          ? 'No stock yet — it’ll appear here after the first sync from Drive.'
+          : `Not received yet — when Toyota sends the ${nxt} FDP, put the FDPDetails file in the Drive folder and press Sync now.`}</div>
       ) : rows.length === 0 ? (
-        <div className="empty">No cars match that filter. <Link href="/stock">Show all</Link></div>
+        <div className="empty">No cars match that filter. <Link href={href(tab)}>Show all</Link></div>
       ) : (
         <>
           <p className="rowlabel">{rows.length === cars.length ? `${rows.length} cars` : `${rows.length} of ${cars.length} cars`}</p>
@@ -157,7 +178,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
         </>
       )}
 
-      {swaps.length ? (
+      {tab === 'n' && swaps.length ? (
         <details className="sit-list">
           <summary><b>Toyota swap in / swap out — {cur}</b> <span className="dt-sub">{swaps.filter(s => s.type === 'SWAP_IN').length} in · {swaps.filter(s => s.type === 'SWAP_OUT').length} out (from FDPDetails)</span></summary>
           <table className="tbl">
@@ -179,18 +200,6 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
           </table>
         </details>
       ) : null}
-
-      <h2 className="stock-h">FDP {nxt}</h2>
-      {allNext.length === 0 ? (
-        <div className="empty">Not received yet — when Toyota sends the {nxt} FDP, put the FDPDetails file in the Drive folder and press Sync now.</div>
-      ) : nextRows.length === 0 ? (
-        <div className="empty">No {nxt} cars match that filter.</div>
-      ) : (
-        <>
-          <p className="rowlabel">{nextRows.length === nextCars.length ? `${nextRows.length} cars` : `${nextRows.length} of ${nextCars.length} cars`}</p>
-          <CarTable rows={nextRows} canTag={canTag} openBookings={openBookings} outlets={outletOpts} short={short} />
-        </>
-      )}
     </>
   )
 }
