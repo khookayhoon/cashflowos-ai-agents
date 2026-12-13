@@ -41,6 +41,10 @@ const PAGE_ACCESS: Record<string, Role[]> = {
   '/stock': OMEA,
   '/leads': OMEA,
   '/customers': OMEA,     // Advisors: own customers only
+  '/tss': OMEA,
+  '/ssi-nps': OMEA,
+  '/insurance-renewal': OMEA,
+  '/activities': OMEA,
   '/content': OME,
   '/tasks': OMEA,
   '/vault': OME,

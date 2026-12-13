@@ -16,14 +16,13 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/orders', label: 'Orders' },
     { href: '/sales', label: 'Sales' },
     { href: '/stock', label: 'Stock' },
-  ] },
-  { label: 'Money', tabs: [
-    { href: '/cash-in', label: 'Cash In' },
-    { href: '/cash-out', label: 'Cash Out' },
-  ] },
-  { label: 'Pipeline', tabs: [
+    { href: '/cash-in', label: 'Disbursement' },
     { href: '/leads', label: 'Leads' },
     { href: '/customers', label: 'Customers' },
+    { href: '/tss', label: 'TSS' },
+    { href: '/ssi-nps', label: 'SSI & NPS' },
+    { href: '/insurance-renewal', label: 'Insurance Renewal' },
+    { href: '/activities', label: 'Activities' },
   ] },
   { label: 'Work', tabs: [
     { href: '/content', label: 'Content' },

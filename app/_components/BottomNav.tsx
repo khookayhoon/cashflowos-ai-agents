@@ -17,11 +17,14 @@ const PRIMARY = [
 
 // Everything not on the bottom bar lives in the More sheet.
 const MORE: MoreTab[] = [
-  { href: '/cash-in', label: 'Cash In', ico: '💰' },
-  { href: '/cash-out', label: 'Cash Out', ico: '🧾' },
-  { href: '/approvals', label: 'Approvals', ico: '🙋' },
+  { href: '/cash-in', label: 'Disbursement', ico: '🏦' },
   { href: '/leads', label: 'Leads', ico: '🧲' },
   { href: '/customers', label: 'Customers', ico: '🧑‍🤝‍🧑' },
+  { href: '/tss', label: 'TSS', ico: '🔧' },
+  { href: '/ssi-nps', label: 'SSI & NPS', ico: '⭐' },
+  { href: '/insurance-renewal', label: 'Insurance Renewal', ico: '🛡️' },
+  { href: '/activities', label: 'Activities', ico: '📅' },
+  { href: '/approvals', label: 'Approvals', ico: '🙋' },
   { href: '/content', label: 'Content', ico: '📣' },
   { href: '/tasks', label: 'Tasks', ico: '✅' },
   { href: '/employees', label: 'AI Employees', ico: '🤖' },

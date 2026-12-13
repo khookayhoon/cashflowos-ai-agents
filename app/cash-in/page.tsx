@@ -41,7 +41,7 @@ export default async function CashIn({ searchParams }: { searchParams: Promise<{
 
   return (
     <>
-      <h1 className="ph">Cash In 💰</h1>
+      <h1 className="ph">Disbursement 🏦</h1>
       <p className="cap">Money coming in — what&apos;s still to collect, and what&apos;s received.</p>
 
       <div className="grid">
