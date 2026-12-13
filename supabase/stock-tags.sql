@@ -28,3 +28,9 @@ create table if not exists outlets (outlet_code text primary key, outlet_name te
 alter table outlets enable row level security;
 grant all on outlets to service_role;
 notify pgrst, 'reload schema';
+
+-- Owner's own FDP working sheet ("FDP N…" file in Drive): Type / Month / From per car.
+create table if not exists fdp_plan (plan_key text primary key, tab text, in_type text, month_label text, from_code text, from_outlet text, seq text, chassis_no text, synced_at timestamptz not null default now());
+alter table fdp_plan enable row level security;
+grant all on fdp_plan to service_role;
+notify pgrst, 'reload schema';

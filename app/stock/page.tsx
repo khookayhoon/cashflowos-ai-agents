@@ -24,6 +24,10 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
 const fmtYm = (m: string | null) => (m ? `${MON[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : '—')
 const longYm = (m: string) => `${MONTH[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
 
+// Type shown = the owner's FDP N sheet (FDP, CF-FDP, SWAP, D2D, CF-D2D) when the car is in it, else Toyota's.
+const shownType = (c: StockCar) => c.plan_type ?? TYPE_LABEL[c.type]
+const planPill = (t: string) => (/^CF/.test(t) ? 'paid' : /SWAP|D2D/.test(t) ? 'pending' : /^FDP$/.test(t) ? 'open' : TYPE_PILL[t === 'Ready stock' ? 'STOCK' : t === 'In transit' ? 'IN_TRANSIT' : 'FDP'] ?? '')
+
 const isOut = (c: StockCar) => !c.export_rco && !!c.tag && c.tag.kind !== 'order'
 const isFfs = (c: StockCar) => !c.rco && !isOut(c)
 
@@ -48,8 +52,8 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
               : []
             return (
               <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
-                <td data-label="Type"><span className={`pill ${TYPE_PILL[c.type] ?? ''}`}>{TYPE_LABEL[c.type]}</span></td>
-                <td data-label="Month">{fmtYm(c.month)}</td>
+                <td data-label="Type"><span className={`pill ${planPill(shownType(c))}`} title={`Toyota: ${TYPE_LABEL[c.type]}`}>{shownType(c)}</span></td>
+                <td data-label="Month">{fmtYm(c.plan_month ?? c.month)}</td>
                 <td data-label="From" className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''} title={c.from_name ?? ''}>{c.from_code ?? '—'}</td>
                 <td data-label="Model"><b>{c.group}</b></td>
                 <td data-label="Model Code">{c.model_code ?? '—'}</td>
@@ -84,7 +88,7 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
 export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string; model?: string; fdp?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
   const sp = await searchParams
-  const type = (TYPES as string[]).includes(sp.type ?? '') ? (sp.type as string) : ''
+  const type = typeof sp.type === 'string' ? sp.type.slice(0, 20) : ''
   const tag = ['free', 'tagged', 'out'].includes(sp.tag ?? '') ? (sp.tag as string) : ''
   const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
   const tab: 'n' | 'n1' = sp.fdp === 'n1' ? 'n1' : 'n'
@@ -97,10 +101,11 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
   for (const c of allCars) modelCounts[c.group]++
   const cars = model ? allCars.filter(c => c.group === model) : allCars
   const count = (t: string) => cars.filter(c => c.type === t).length
+  const typeOptions = [...new Set(allCars.map(shownType))].sort()
   const free = cars.filter(isFfs).length
   const out = cars.filter(isOut).length
   const rows = cars.filter(c => {
-    if (type && c.type !== type) return false
+    if (type && shownType(c) !== type) return false
     if (tag === 'free' && !isFfs(c)) return false
     if (tag === 'tagged' && !c.rco) return false
     if (tag === 'out' && !isOut(c)) return false
@@ -151,7 +156,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
         <label htmlFor="stock-type" className="sr">Stock type</label>
         <select id="stock-type" name="type" defaultValue={type}>
           <option value="">All types</option>
-          {TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+          {typeOptions.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
         <label htmlFor="stock-tag" className="sr">FFS or tagged</label>
         <select id="stock-tag" name="tag" defaultValue={tag}>

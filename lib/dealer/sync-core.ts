@@ -10,13 +10,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm, parseStock, parseFdp } from './parse'
 import type { DealerFileKind, DealerSale } from './types'
 import { DISBURSEMENT_CUTOFF } from './types'
-import { detectRefKind, parseMasterReference, parseTargets } from './reference'
+import { detectRefKind, parseMasterReference, parseTargets, parseFdpPlan } from './reference'
 
 export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?: string }
 export type SyncSummary = {
   files: { name: string; kind: string | null; used: boolean; modifiedTime?: string }[]
   reference?: { advisors: number; models: number; outlets?: number } 
   targets?: { sa: number; outlet: number; oap: number; model?: number }
+  fdpPlan?: number
   sales?: number
   orders?: { active: number; closed: number; cancelled?: number }
   stock?: { active: number; gone: number }
@@ -208,6 +209,17 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
         await removeMissing(db, 'outlets', 'outlet_code', ref.outlets.map(o => o.outlet_code))
       }
       summary.reference = { advisors: ref.advisors.length, models: ref.models.length, outlets: ref.outlets.length }
+    }
+
+    // ── Owner's "FDP N" working sheet → Type / Month / From on the Stock tab ──
+    const planFile = refPick.get('fdp_plan')
+    if (planFile) {
+      const plan = parseFdpPlan(planFile.data)
+      if (plan.length) {
+        await upsertAll(db, 'fdp_plan', plan.map(p => ({ ...p, synced_at: nowISO() })), 'plan_key')
+        await removeMissing(db, 'fdp_plan', 'plan_key', plan.map(p => p.plan_key))
+      } else summary.warnings.push(`${planFile.name}: no "FDP N" tab with an In / Seq# header found.`)
+      summary.fdpPlan = plan.length
     }
 
     // ── Targets & Commitments ──

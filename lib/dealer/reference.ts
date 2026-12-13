@@ -4,12 +4,13 @@
 // case-insensitively, so added columns or moved rows don't break anything.
 import * as XLSX from 'xlsx'
 
-export type RefKind = 'master_reference' | 'targets'
+export type RefKind = 'master_reference' | 'targets' | 'fdp_plan'
 
 export function detectRefKind(fileName: string): RefKind | null {
   const n = fileName.toLowerCase()
   if (n.includes('master reference')) return 'master_reference'
   if (n.includes('targets') && n.includes('commitment')) return 'targets'
+  if (/^fdp\s+n\b/i.test(fileName.trim())) return 'fdp_plan' // the owner's own "FDP N" working sheet
   return null
 }
 
@@ -43,6 +44,33 @@ function table(wb: XLSX.WorkBook, tab: string, mustHave: string): { idx: (name: 
 }
 const pick = (row: unknown[], i: number) => (i >= 0 ? row[i] : null)
 const yesNo = (v: unknown) => /^(y|yes|true|1)$/i.test(String(v ?? '').trim())
+
+// The owner's "FDP N" working sheet: every tab whose name starts with "FDP N" (FDP N, FDP N+1…).
+// Header row has In | Month | Code | Outlet | … | Seq# | … | Chassis. One row per car.
+export type FdpPlanRow = { plan_key: string; tab: string; in_type: string | null; month_label: string | null; from_code: string | null; from_outlet: string | null; seq: string | null; chassis_no: string | null }
+export function parseFdpPlan(buf: Buffer | Uint8Array): FdpPlanRow[] {
+  const wb = XLSX.read(buf, { type: 'buffer', raw: true })
+  const out: FdpPlanRow[] = []
+  for (const name of wb.SheetNames.filter(n => /^fdp\s*n/i.test(n.trim()))) {
+    const all = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: null, raw: false })
+    const h = all.findIndex(r => (r ?? []).some(c => String(c ?? '').trim().toLowerCase() === 'seq#') && (r ?? []).some(c => String(c ?? '').trim().toLowerCase() === 'in'))
+    if (h < 0) continue
+    const header = (all[h] ?? []).map(c => String(c ?? '').trim().toLowerCase())
+    const ix = (col: string) => header.indexOf(col)
+    const [iIn, iMonth, iCode, iOutlet, iSeq, iCh] = [ix('in'), ix('month'), ix('code'), ix('outlet'), ix('seq#'), ix('chassis')]
+    for (const r of all.slice(h + 1)) {
+      const seq = str(pick(r ?? [], iSeq)), ch = str(pick(r ?? [], iCh))?.toUpperCase() ?? null
+      if (!seq && !ch) continue
+      out.push({
+        plan_key: `${name.trim()}|${ch ?? 'SEQ:' + seq}`, tab: name.trim(),
+        in_type: str(pick(r ?? [], iIn))?.toUpperCase() ?? null, month_label: str(pick(r ?? [], iMonth)),
+        from_code: str(pick(r ?? [], iCode))?.toUpperCase() ?? null, from_outlet: str(pick(r ?? [], iOutlet)),
+        seq, chassis_no: ch,
+      })
+    }
+  }
+  return dedupe(out, r => r.plan_key)
+}
 
 export function parseMasterReference(buf: Buffer | Uint8Array) {
   const wb = XLSX.read(buf, { type: 'buffer', raw: true })
