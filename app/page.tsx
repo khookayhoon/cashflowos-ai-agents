@@ -70,14 +70,15 @@ export default async function Dashboard() {
         <FunnelBar title={ownOnly ? 'Your car sales pipeline' : 'Car sales pipeline'} stages={funnel.stages} />
       ) : null}
 
-      {/* Advisor commitments — management sees all, an advisor sees their own */}
-      {sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}
+      {/* Order (owner's choice): ① KPI scorecard → ② By model → ③ Advisor commitments */}
+      {/* ① KPI scorecard — management only */}
+      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} /> : null}
 
-      {/* Model breakdown — management only */}
+      {/* ② Model breakdown — management only */}
       {models ? <ModelBreakdown rows={models} unknownCodes={unknownCodes} /> : null}
 
-      {/* KPI scorecard — management only */}
-      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} /> : null}
+      {/* ③ Advisor commitments — management sees all, an advisor sees their own */}
+      {sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}
 
       {/* Row 2 — the money + the 🙋 count (hidden from Advisors) */}
       {showMoney ? (<>
