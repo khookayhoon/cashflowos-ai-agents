@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import { requireUser } from '@/lib/auth'
 import { fmtDate } from '@/lib/dealer/data'
-import { getStockList, matches, type CarType, type OpenBooking, type StockCar } from '@/lib/dealer/stock-list'
+import { getStockList, matches, OWN_OUTLET, type CarType, type OpenBooking, type StockCar } from '@/lib/dealer/stock-list'
 import { getAdvisors } from '@/lib/advisors'
 import Stat from '@/app/_components/Stat'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
@@ -36,8 +36,8 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
       <table className="tbl stock-tbl">
         <thead>
           <tr>
-            <th>Type</th><th>Month</th><th>Model</th><th>Model Code</th><th>Colour</th><th>Opt Accy</th><th>Seq #</th>
-            <th>Chassis</th><th>Year</th><th>AP</th><th>DI</th><th>Receipt Date</th><th>RCO/Outlet</th><th>Customer Name</th><th>SA</th>
+            <th>Type</th><th>Month</th><th>From</th><th>Model</th><th>Model Code</th><th>Colour</th><th>Opt Accy</th><th>Seq #</th>
+            <th>Chassis</th><th>Year</th><th>AP</th><th>DI</th><th>Receipt Date</th><th>RCO/Outlet</th><th>Customer Name</th><th>SA/Outlet</th>
           </tr>
         </thead>
         <tbody>
@@ -50,6 +50,7 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
               <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
                 <td data-label="Type"><span className={`pill ${TYPE_PILL[c.type] ?? ''}`}>{TYPE_LABEL[c.type]}</span></td>
                 <td data-label="Month">{fmtYm(c.month)}</td>
+                <td data-label="From" className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''}>{c.from_name ?? '—'}</td>
                 <td data-label="Model"><b>{c.group}</b></td>
                 <td data-label="Model Code">{c.model_code ?? '—'}</td>
                 <td data-label="Colour">{c.colour ?? '—'}</td>
@@ -70,7 +71,7 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
                 {out ? <td data-label="Customer Name">-</td>
                   : isFfs(c) ? <td data-label="Customer Name" className="ffs">FFS</td>
                   : <td data-label="Customer Name">{c.customer ?? <span className="muted">Tagged</span>}</td>}
-                <td data-label="SA">{out ? (c.outlet_name ?? c.outlet_code ?? '—') : c.rco ? short(c.sa) : '—'}</td>
+                <td data-label="SA/Outlet">{out ? (c.outlet_name ?? c.outlet_code ?? '—') : c.rco ? short(c.sa) : '—'}</td>
               </tr>
             )
           })}

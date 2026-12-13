@@ -39,6 +39,8 @@ export type StockCar = {
   warning: string | null
   outlet_code: string | null     // transfer out: outlet code / name (Master Reference › Outlets)
   outlet_name: string | null
+  from_code: string | null       // outlet the car came from: swap-in partner, else our own outlet
+  from_name: string | null       // its display name (Master Reference › Outlets)
 }
 
 export type OpenBooking = { rco_no: string; rco_date: string | null; model_code: string | null; colour: string | null; opt_accy: string | null; customer_name: string | null; advisor_name: string | null }
@@ -95,7 +97,7 @@ export async function getStockList(user: SessionUser): Promise<{
     colour: cleanColour(colour), opt_accy: x.opt_accy ? up(x.opt_accy) : null, seq: x.fdp_seq ?? null,
     chassis: x.chassis_no ? up(x.chassis_no) : null, year: x.model_year ?? null, ap: x.ap_date ?? null,
     di: x.di_date ?? null, receipt: x.outlet_receipt_date ?? null, export_rco: x.rco_no ? up(x.rco_no) : null,
-    tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, outlet_code: null, outlet_name: null,
+    tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, outlet_code: null, outlet_name: null, from_code: null, from_name: null,
   })
 
   // Build one section: TOTAL_STOCK rows passing `keepStock`, then FDPDetails FDP rows of `fdpMonth`.
@@ -122,6 +124,18 @@ export async function getStockList(user: SessionUser): Promise<{
   }
   const cars = build((t, m) => t === 'STOCK' || t === 'IN_TRANSIT' || m === month, month)
   const nextCars = build((t, m) => t === 'FDP' && m === nextMonth, nextMonth)
+
+  // From: Toyota's SWAP_IN rows say 'Swapped with <outlet code>' (same month + seq as the car).
+  const swapFrom = new Map<string, string>()
+  for (const a of alloc) {
+    if (up(a.fdp_type) !== 'SWAP_IN') continue
+    const code = String(a.remarks ?? '').match(/swapped\s+with\s+([A-Z0-9]+)/i)?.[1]
+    if (code) swapFrom.set(keyOf(ym(a.allocation_plan_date), a.fdp_seq, ''), up(code))
+  }
+  for (const c of [...cars, ...nextCars]) {
+    c.from_code = swapFrom.get(c.car_key) ?? OWN_OUTLET
+    c.from_name = outletName.get(c.from_code) || c.from_code
+  }
 
   // Tags, bookings in effect, warnings
   const openByRco = new Map(openOrders.map(o => [up(o.rco_no), o]))
