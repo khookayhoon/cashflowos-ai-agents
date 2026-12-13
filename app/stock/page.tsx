@@ -12,6 +12,7 @@ import { getAdvisors } from '@/lib/advisors'
 import Stat from '@/app/_components/Stat'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import StockTagCell from '@/app/_components/StockTagCell'
+import StockPlanCell from '@/app/_components/StockPlanCell'
 import { isModelGroup, type ModelGroup } from '@/lib/model-defs'
 
 export const dynamic = 'force-dynamic'
@@ -25,15 +26,15 @@ const fmtYm = (m: string | null) => (m ? `${MON[Number(m.slice(5, 7)) - 1]} ${m.
 const longYm = (m: string) => `${MONTH[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
 
 // Type shown = the owner's FDP N sheet (FDP, CF-FDP, SWAP, D2D, CF-D2D) when the car is in it, else Toyota's.
-const shownType = (c: StockCar) => c.plan_type ?? TYPE_LABEL[c.type]
+const shownType = (c: StockCar) => c.plan_type ?? 'Not set'
 const planPill = (t: string) => (/^CF/.test(t) ? 'paid' : /SWAP|D2D/.test(t) ? 'pending' : /^FDP$/.test(t) ? 'open' : TYPE_PILL[t === 'Ready stock' ? 'STOCK' : t === 'In transit' ? 'IN_TRANSIT' : 'FDP'] ?? '')
 
 const isOut = (c: StockCar) => !c.export_rco && !!c.tag && c.tag.kind !== 'order'
 const isFfs = (c: StockCar) => !c.rco && !isOut(c)
 
-function CarTable({ rows, canTag, openBookings, outlets, short }: {
+function CarTable({ rows, canTag, openBookings, outlets, allOutlets, short }: {
   rows: StockCar[]; canTag: boolean; openBookings: OpenBooking[]
-  outlets: { code: string; name: string | null }[]; short: (n: string | null) => string
+  outlets: { code: string; name: string | null }[]; allOutlets: { code: string; name: string | null }[]; short: (n: string | null) => string
 }) {
   return (
     <div className="tbl-scroll">
@@ -52,7 +53,12 @@ function CarTable({ rows, canTag, openBookings, outlets, short }: {
               : []
             return (
               <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
-                <td data-label="Type"><span className={`pill ${planPill(shownType(c))}`} title={`Toyota: ${TYPE_LABEL[c.type]}`}>{shownType(c)}</span></td>
+                <td data-label="Type" className={c.plan_source ? '' : 'plan-missing'}>
+                  {canTag && c.plan_source !== 'sheet'
+                    ? <StockPlanCell carKey={c.car_key} outlets={allOutlets} defaultMonth={c.month} current={c.plan_source === 'kkh' ? { type: c.plan_type, from: c.from_code, month: c.plan_month } : null} />
+                    : c.plan_source ? <span className={`pill ${planPill(shownType(c))}`} title={`Toyota: ${TYPE_LABEL[c.type]}${c.plan_source === 'kkh' ? ' · set in KKH OS' : ''}`}>{shownType(c)}</span>
+                    : <span className="muted" title={`New — Toyota: ${TYPE_LABEL[c.type]}`}>Not set</span>}
+                </td>
                 <td data-label="Month">{fmtYm(c.plan_month ?? c.month)}</td>
                 <td data-label="From" className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''} title={c.from_name ?? ''}>{c.from_code ?? '—'}</td>
                 <td data-label="Model"><b>{c.group}</b></td>
@@ -94,8 +100,9 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
   const tab: 'n' | 'n1' = sp.fdp === 'n1' ? 'n1' : 'n'
   const canTag = user.role === 'owner' || user.role === 'manager'
 
-  const [{ cars: nCars, nextCars: n1Cars, swaps, openBookings, outlets, month, nextMonth }, adv] = await Promise.all([getStockList(user), getAdvisors()])
+  const [{ cars: nCars, nextCars: n1Cars, swaps, openBookings, outlets, allOutlets, month, nextMonth }, adv] = await Promise.all([getStockList(user), getAdvisors()])
   const outletOpts = outlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
+  const allOutletOpts = allOutlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allCars = tab === 'n' ? nCars : n1Cars
   const modelCounts = emptyCounts()
   for (const c of allCars) modelCounts[c.group]++
@@ -179,7 +186,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
       ) : (
         <>
           <p className="rowlabel">{rows.length === cars.length ? `${rows.length} cars` : `${rows.length} of ${cars.length} cars`}</p>
-          <CarTable rows={rows} canTag={canTag} openBookings={openBookings} outlets={outletOpts} short={short} />
+          <CarTable rows={rows} canTag={canTag} openBookings={openBookings} outlets={outletOpts} allOutlets={allOutletOpts} short={short} />
         </>
       )}
 

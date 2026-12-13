@@ -1,6 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 type Run = null | {
   started_at: string; finished_at: string | null; trigger: string; triggered_by: string | null
@@ -9,7 +10,7 @@ type Run = null | {
 }
 
 const when = (iso: string) =>
-  new Date(iso).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  dmyTime(iso)
 
 const TRIGGER: Record<string, string> = { manual: 'Sync now', daily: 'daily auto-sync', upload: 'file upload', cli: 'setup import' }
 

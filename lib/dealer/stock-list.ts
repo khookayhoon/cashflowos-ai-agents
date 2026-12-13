@@ -43,6 +43,7 @@ export type StockCar = {
   from_name: string | null       // its display name (Master Reference › Outlets)
   plan_type: string | null       // owner's FDP N sheet › In (FDP, CF-FDP, SWAP, D2D, CF-D2D)
   plan_month: string | null      // owner's FDP N sheet › Month, as 'YYYY-MM'
+  plan_source: 'sheet' | 'kkh' | null // where Type/From/Month came from; null = new car, not set yet
 }
 
 export type OpenBooking = { rco_no: string; rco_date: string | null; model_code: string | null; colour: string | null; opt_accy: string | null; customer_name: string | null; advisor_name: string | null }
@@ -78,12 +79,12 @@ export type ToyotaSwap = { type: 'SWAP_IN' | 'SWAP_OUT'; seq: string | null; mod
 export const OWN_OUTLET = '331'
 
 export async function getStockList(user: SessionUser): Promise<{
-  cars: StockCar[]; nextCars: StockCar[]; swaps: ToyotaSwap[]; openBookings: OpenBooking[]; outlets: Outlet[]; month: string; nextMonth: string
+  cars: StockCar[]; nextCars: StockCar[]; swaps: ToyotaSwap[]; openBookings: OpenBooking[]; outlets: Outlet[]; allOutlets: Outlet[]; month: string; nextMonth: string
 }> {
   const month = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)
   const [y, mo] = month.split('-').map(Number)
   const nextMonth = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`
-  const [map, stock, alloc, tags, openOrders, outletRows, planRows] = await Promise.all([
+  const [map, stock, alloc, tags, openOrders, outletRows, planRows, carPlans] = await Promise.all([
     getModelGroupMap(),
     all<any>((a, b) => supabase.from('dealer_stock').select('stock_key,stock_type,fdp_month,fdp_seq,ap_date,di_date,outlet_receipt_date,model_code,chassis_no,ext_colour,opt_accy,model_year,rco_no').eq('active', true).order('stock_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_allocations').select('alloc_key,fdp_type,fdp_seq,allocation_plan_date,di_date,model_code,chassis_no,colour,opt_accy,rco_no,remarks').eq('active', true).order('alloc_key').range(a, b)),
@@ -91,6 +92,7 @@ export async function getStockList(user: SessionUser): Promise<{
     all<any>((a, b) => supabase.from('dealer_orders').select('rco_no,rco_date,model_code,ext_colour,opt_accy,customer_name,advisor_name,matched_chassis').eq('active', true).order('rco_no').range(a, b)),
     all<Outlet>((a, b) => supabase.from('outlets').select('outlet_code,outlet_name').order('outlet_code').range(a, b)),
     all<any>((a, b) => supabase.from('fdp_plan').select('plan_key,tab,in_type,month_label,from_code,seq,chassis_no').order('plan_key').range(a, b)),
+    all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month').order('car_key').range(a, b)),
   ])
   const outletName = new Map(outletRows.map(o => [up(o.outlet_code), o.outlet_name]))
   const outlets = outletRows.filter(o => up(o.outlet_code) !== OWN_OUTLET)
@@ -100,7 +102,7 @@ export async function getStockList(user: SessionUser): Promise<{
     colour: cleanColour(colour), opt_accy: x.opt_accy ? up(x.opt_accy) : null, seq: x.fdp_seq ?? null,
     chassis: x.chassis_no ? up(x.chassis_no) : null, year: x.model_year ?? null, ap: x.ap_date ?? null,
     di: x.di_date ?? null, receipt: x.outlet_receipt_date ?? null, export_rco: x.rco_no ? up(x.rco_no) : null,
-    tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, outlet_code: null, outlet_name: null, from_code: null, from_name: null, plan_type: null, plan_month: null,
+    tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, outlet_code: null, outlet_name: null, from_code: null, from_name: null, plan_type: null, plan_month: null, plan_source: null,
   })
 
   // Build one section: TOTAL_STOCK rows passing `keepStock`, then FDPDetails FDP rows of `fdpMonth`.
@@ -135,10 +137,7 @@ export async function getStockList(user: SessionUser): Promise<{
     const code = String(a.remarks ?? '').match(/swapped\s+with\s+([A-Z0-9]+)/i)?.[1]
     if (code) swapFrom.set(keyOf(ym(a.allocation_plan_date), a.fdp_seq, ''), up(code))
   }
-  for (const c of [...cars, ...nextCars]) {
-    c.from_code = swapFrom.get(c.car_key) ?? OWN_OUTLET
-    c.from_name = outletName.get(c.from_code) || c.from_code
-  }
+  void swapFrom // Toyota's swap remark is shown in the swap list; From is the owner's call
 
   // Owner's own "FDP N" sheet wins for Type / Month / From — matched by chassis, else Seq#.
   // N-month cars prefer the "FDP N" tab, next-month cars the "FDP N+1" tab.
@@ -156,12 +155,24 @@ export async function getStockList(user: SessionUser): Promise<{
   const apply = (list: StockCar[], first: ReturnType<typeof index>, second: ReturnType<typeof index>, ref: string) => {
     for (const c of list) {
       const p = (c.chassis && (first.ch.get(c.chassis) ?? second.ch.get(c.chassis))) || (c.seq && (first.seq.get(String(c.seq).trim()) ?? second.seq.get(String(c.seq).trim()))) || null
-      if (!p) continue
+      if (!p) {
+        // Not in the sheet: Owner/Manager's choice in KKH OS, else blank (Month = month it arrived).
+        const k = kkhPlan.get(c.car_key)
+        if (k) {
+          c.plan_source = 'kkh'
+          c.plan_type = k.in_type ?? null
+          c.plan_month = k.month ?? null
+          if (k.from_code) { c.from_code = up(k.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
+        }
+        continue
+      }
+      c.plan_source = 'sheet'
       c.plan_type = p.in_type ?? null
       c.plan_month = toYm(p.month_label, ref)
       if (p.from_code) { c.from_code = up(p.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
     }
   }
+  const kkhPlan = new Map(carPlans.map(r => [r.car_key, r]))
   apply(cars, nIdx, n1Idx, month)
   apply(nextCars, n1Idx, nIdx, nextMonth)
 
@@ -220,5 +231,5 @@ export async function getStockList(user: SessionUser): Promise<{
     .map(o => ({ rco_no: up(o.rco_no), rco_date: o.rco_date, model_code: o.model_code, colour: cleanColour(o.ext_colour), opt_accy: o.opt_accy ? up(o.opt_accy) : null, customer_name: o.customer_name, advisor_name: o.advisor_name }))
     .sort((a, b) => (a.rco_date ?? '').localeCompare(b.rco_date ?? ''))
 
-  return { cars, nextCars, swaps, openBookings, outlets, month, nextMonth }
+  return { cars, nextCars, swaps, openBookings, outlets, allOutlets: outletRows, month, nextMonth }
 }

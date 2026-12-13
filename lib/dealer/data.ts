@@ -54,7 +54,7 @@ export function fmtDate(d: string | null | undefined): string {
   if (!d) return '—'
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d)
   if (!m) return d
-  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}`
+  return `${m[3]}/${m[2]}/${m[1].slice(2)}` // DD/MM/YY everywhere (owner's choice)
 }
 
 /** 'YYYY-MM' → 'Dec 2026'. */

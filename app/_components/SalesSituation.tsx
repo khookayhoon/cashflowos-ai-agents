@@ -1,4 +1,5 @@
 import type { CarStatus, Situation, SituationRow } from '@/lib/situation'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 // Sales tab › Current situation — MTD performance, risk review, and the three month tables.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -16,7 +17,7 @@ const pctCell = (p: number | null) => (p == null ? '—' : <span className={p < 
 const rowClass = (r: SituationRow) => (r.group === 'Others' ? 'others' : r.group === 'Unknown' ? 'unknown' : '')
 
 const STATUS_ORDER: CarStatus[] = ['Ready stock', 'In transit', 'FDP allocation', 'Matched (STM)', 'Tagged in KKH OS']
-const fmt = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
+const fmt = (d: string | null) => dmy(d)
 
 export default function SalesSituation({ s, shortName }: { s: Situation; shortName: (full: string | null) => string }) {
   const [y, m] = s.month.split('-').map(Number)
@@ -154,7 +155,7 @@ export default function SalesSituation({ s, shortName }: { s: Situation; shortNa
       </details>
       <p className="sit-note">
         Sale = registered (JPJ reg date). Forecast = registered this month + open bookings with a car linked (ready stock, in transit, FDP allocation, chassis matched in STM, or tagged in KKH OS), each booking once.
-        Cancellations are tracked from {s.cancelSince.split('-').reverse().join('/')}. Order targets come from the Targets sheet › Model tab.
+        Cancellations are tracked from {dmy(s.cancelSince)}. Order targets come from the Targets sheet › Model tab.
       </p>
     </section>
   )

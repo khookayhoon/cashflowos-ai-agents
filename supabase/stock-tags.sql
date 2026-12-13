@@ -34,3 +34,9 @@ create table if not exists fdp_plan (plan_key text primary key, tab text, in_typ
 alter table fdp_plan enable row level security;
 grant all on fdp_plan to service_role;
 notify pgrst, 'reload schema';
+
+-- New stock not in the FDP N sheet: Owner/Manager set Type / From / Month in KKH OS.
+create table if not exists car_plan (car_key text primary key, in_type text, from_code text, month text, chassis_no text, set_by text, set_at timestamptz not null default now());
+alter table car_plan enable row level security;
+grant all on car_plan to service_role;
+notify pgrst, 'reload schema';

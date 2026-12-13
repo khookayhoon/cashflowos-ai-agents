@@ -7,6 +7,7 @@ import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
 import { requireUser } from '@/lib/auth'
 import { getAdvisors } from '@/lib/advisors'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,8 +15,7 @@ const WAITING = ['waiting', 'unpaid', 'overdue', 'pending']
 
 const fmt = (d: string | null) => {
   if (!d || !/^\d{4}-\d{2}-\d{2}/.test(d)) return '—'
-  const [y, mo, da] = d.slice(0, 10).split('-').map(Number)
-  return new Date(Date.UTC(y, mo - 1, da)).toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return dmy(d)
 }
 // Money date in Malaysia time: due_date if set, else the day it was recorded.
 const dayOf = (r: { due_date: string | null; created_at: string }) =>

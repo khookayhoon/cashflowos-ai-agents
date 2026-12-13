@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { requireUser, logActivity } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import { getStockList, matches, type TagKind } from '@/lib/dealer/stock-list'
+import { PLAN_TYPES } from '@/lib/plan-types'
 
 export type TagResult = { ok: boolean; message: string }
 const TAGGERS = ['owner', 'manager'] as const
@@ -40,6 +41,36 @@ export async function tagCar(input: { carKey: string; kind: TagKind; rcoNo?: str
   revalidatePath('/stock')
   revalidatePath('/sales')
   return { ok: true, message: kind === 'order' ? `Tagged ${row.rco_no}.` : `Marked ${kind === 'swap_out' ? 'swap out' : 'D2D out'} → ${row.outlet}.` }
+}
+
+// New stock not in the owner's FDP N sheet: Owner/Manager set Type / From / Month here.
+export async function setCarPlan(input: { carKey: string; type: string; from: string; month: string }): Promise<TagResult> {
+  const user = await requireUser([...TAGGERS])
+  const type = clean(input?.type, 10).toUpperCase()
+  if (!(PLAN_TYPES as readonly string[]).includes(type)) return { ok: false, message: 'Choose a type.' }
+  const month = clean(input?.month, 7)
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return { ok: false, message: 'Choose the month.' }
+  const { cars, nextCars, allOutlets } = await getStockList(user)
+  const car = [...cars, ...nextCars].find(c => c.car_key === input.carKey)
+  if (!car) return { ok: false, message: 'That car is no longer in the stock list — refresh the page.' }
+  if (car.plan_source === 'sheet') return { ok: false, message: 'This car is in your FDP N sheet — change it there.' }
+  const from = clean(input?.from, 20).toUpperCase()
+  if (!allOutlets.some(o => o.outlet_code.toUpperCase() === from)) return { ok: false, message: 'Choose the outlet it came from.' }
+  const { error } = await supabase.from('car_plan').upsert({ car_key: car.car_key, in_type: type, from_code: from, month, chassis_no: car.chassis, set_by: user.email, set_at: new Date().toISOString() }, { onConflict: 'car_key' })
+  if (error) return { ok: false, message: `Could not save: ${error.message}` }
+  await logActivity(user, 'stock_plan', { car: car.car_key, chassis: car.chassis, type, from, month })
+  revalidatePath('/stock')
+  return { ok: true, message: `Saved: ${type} from ${from}.` }
+}
+
+export async function clearCarPlan(carKey: string): Promise<TagResult> {
+  const user = await requireUser([...TAGGERS])
+  const { data, error } = await supabase.from('car_plan').delete().eq('car_key', clean(carKey, 120)).select('car_key')
+  if (error) return { ok: false, message: `Could not clear: ${error.message}` }
+  if (!data?.length) return { ok: false, message: 'Already cleared — refresh.' }
+  await logActivity(user, 'stock_plan_clear', { car: carKey })
+  revalidatePath('/stock')
+  return { ok: true, message: 'Cleared.' }
 }
 
 export async function untagCar(carKey: string): Promise<TagResult> {

@@ -1,5 +1,6 @@
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import Empty from '@/app/_components/Empty'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Vault reads private files and hands the browser SHORT-LIVED signed URLs,
@@ -122,7 +123,7 @@ export default async function Vault() {
                   {prettySize(c.size_bytes)}
                   {c.record_id ? ' · linked to a record' : ''}
                 </p>
-                <p className="vm-date">{new Date(c.created_at).toLocaleDateString('en-MY')}</p>
+                <p className="vm-date">{dmyTime(c.created_at).split(' ')[0]}</p>
               </div>
             </div>
           ))}

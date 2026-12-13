@@ -3,6 +3,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ROLES, ROLE_LABEL, ROLE_BLURB, assignableRoles, canManageUser, type Role } from '@/lib/roles'
 import { changeRole, inviteUser, newLink, removeUser, setAdvisorName, setDisabled, setDisplayName, type AdminResult } from './actions'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 export type TeamRow = {
   id: number; email: string; name: string; role: Role
@@ -14,7 +15,7 @@ export type ActivityRow = { id: number; at: string; user_email: string | null; a
 
 const when = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+    ? dmyTime(iso)
     : '—'
 
 const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {

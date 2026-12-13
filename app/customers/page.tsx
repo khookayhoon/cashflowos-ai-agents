@@ -3,6 +3,7 @@ import Empty from '@/app/_components/Empty'
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
 import { getAdvisors } from '@/lib/advisors'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,8 +19,7 @@ function owes(r: Rec): number {
 const fmt = (d: unknown) => {
   const s = typeof d === 'string' ? d : ''
   if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return '—'
-  const [y, mo, da] = s.slice(0, 10).split('-').map(Number)
-  return new Date(Date.UTC(y, mo - 1, da)).toLocaleDateString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  return dmy(s)
 }
 
 export default async function Customers({ searchParams }: { searchParams: Promise<{ q?: string }> }) {

@@ -4,6 +4,7 @@ import { MONTHS } from '@/lib/kpi-defs'
 import { getAdvisors } from '@/lib/advisors'
 import { supabase } from '@/lib/supabase'
 import { unknownModelCodes } from '@/lib/models'
+import { dmy, dmyTime } from '@/lib/fmt-date'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,7 +27,7 @@ export default async function TargetsPage() {
   const outletBy = new Map(t.outlet.map(r => [r.month, r]))
   const saShorts = [...new Set(t.sa.map(r => r.short_name))]
   const saCell = (short: string, m: number) => t.sa.find(r => r.short_name === short && r.month === m)?.sales_target
-  const lastSync = lastRun?.started_at ? new Date(lastRun.started_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null
+  const lastSync = lastRun?.started_at ? dmyTime(lastRun.started_at) : null
 
   return (
     <>
