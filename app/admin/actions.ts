@@ -144,3 +144,17 @@ export async function setAdvisorName(userId: number, advisorName: string): Promi
   revalidatePath('/admin')
   return { ok: true, message: name ? `${u.name || u.email} is linked to advisor "${name}".` : `${u.name || u.email} is no longer linked to an advisor.` }
 }
+
+// Owner only: set the name shown for a team member everywhere in KKH OS
+// (sidebar, activity log, approvals, Telegram notices). Empty = use their own name.
+export async function setDisplayName(userId: number, displayName: string): Promise<AdminResult> {
+  const me = await requireUser(['owner'])
+  const u = await getUser(userId)
+  if (!u) return { ok: false, message: 'User not found.' }
+  const name = String(displayName ?? '').trim().slice(0, 60) || null
+  const { error } = await supabase.from('app_users').update({ display_name: name }).eq('id', userId)
+  if (error) return { ok: false, message: error.message }
+  await logActivity(me, 'display_name_set', { email: u.email, display_name: name })
+  revalidatePath('/admin')
+  return { ok: true, message: name ? `${u.name || u.email} now shows as "${name}".` : `${u.name || u.email} now shows their own name.` }
+}

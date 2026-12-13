@@ -5,6 +5,9 @@ import Link from 'next/link'
 import { requireUser } from '@/lib/auth'
 import { fmtDate, getStock } from '@/lib/dealer/data'
 import Stat from '@/app/_components/Stat'
+import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
+import { getModelGroupMap } from '@/lib/models'
+import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,13 +16,18 @@ const TYPE_LABEL: Record<string, string> = { STOCK: 'In stock', IN_TRANSIT: 'In 
 const TYPE_PILL: Record<string, string> = { STOCK: 'paid', IN_TRANSIT: 'pending', FDP: 'open' }
 const ALLOC_LABEL: Record<string, string> = { FDP: 'FDP', SWAP_OUT: 'Swap out', SWAP_IN: 'Swap in', IN_TRANSIT: 'In transit', STOCK: 'Stock' }
 
-export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string }> }) {
+export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string; model?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
   const sp = await searchParams
   const type = (TYPES as readonly string[]).includes(sp.type ?? '') ? (sp.type as string) : ''
   const tag = sp.tag === 'free' || sp.tag === 'tagged' ? sp.tag : ''
 
-  const { stock, allocations } = await getStock(user)
+  const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
+  const [{ stock: rawStock, allocations }, groupMap] = await Promise.all([getStock(user), getModelGroupMap()])
+  const allStock = rawStock.map(s => ({ ...s, group: groupOf(groupMap, s.model_code) }))
+  const modelCounts = emptyCounts()
+  for (const s of allStock) modelCounts[s.group]++
+  const stock = model ? allStock.filter(s => s.group === model) : allStock
   const count = (t: string) => stock.filter(s => (s.stock_type ?? '').toUpperCase() === t).length
   const free = stock.filter(s => !s.tagged).length
   const tagged = stock.length - free
@@ -44,7 +52,10 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
         <Stat label="Tagged" value={tagged} />
       </div>
 
+      <ModelPills path="/stock" counts={modelCounts} active={model} params={{ type, tag }} />
+
       <form className="dt-filter" method="get">
+        {model ? <input type="hidden" name="model" value={model} /> : null}
         <label htmlFor="stock-type" className="sr">Stock type</label>
         <select id="stock-type" name="type" defaultValue={type}>
           <option value="">All types</option>
@@ -57,7 +68,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
           <option value="tagged">Tagged</option>
         </select>
         <button type="submit" className="btn">Filter</button>
-        {type || tag ? <Link href="/stock" className="btn ghost">Clear</Link> : null}
+        {type || tag || model ? <Link href="/stock" className="btn ghost">Clear</Link> : null}
       </form>
 
       {stock.length === 0 ? (
@@ -88,7 +99,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
                 return (
                   <tr key={s.stock_key}>
                     <td data-label="Type"><span className={`pill ${TYPE_PILL[t] ?? ''}`}>{TYPE_LABEL[t] ?? s.stock_type ?? '—'}</span></td>
-                    <td data-label="Model">{s.model_code ?? '—'}</td>
+                    <td data-label="Model"><b>{s.group}</b> {s.model_code ?? '—'}</td>
                     <td data-label="Colour">{s.ext_colour ?? '—'}</td>
                     <td data-label="Chassis">{s.chassis_no ?? <span className="muted">Not assigned yet</span>}</td>
                     <td data-label="Year">{s.model_year ?? '—'}</td>
@@ -137,7 +148,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
                     <td data-label="Seq">{a.fdp_seq ?? '—'}</td>
                     <td data-label="Plan date">{fmtDate(a.allocation_plan_date)}</td>
                     <td data-label="Payment due">{fmtDate(a.payment_due_date)}</td>
-                    <td data-label="Model">{a.model_code ?? '—'}</td>
+                    <td data-label="Model"><b>{groupOf(groupMap, a.model_code)}</b> {a.model_code ?? '—'}</td>
                     <td data-label="Colour">{a.colour ?? '—'}</td>
                     <td data-label="Chassis">{a.chassis_no ?? '—'}</td>
                     <td data-label="RCO">{a.rco_no ?? (a.reserved ? 'Reserved' : '—')}</td>

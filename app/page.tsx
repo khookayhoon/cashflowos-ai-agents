@@ -7,6 +7,8 @@ import { can } from '@/lib/roles'
 import { getCarFunnel } from '@/lib/dealer/funnel'
 import { getScorecard } from '@/lib/kpi'
 import KpiScorecard from '@/app/_components/KpiScorecard'
+import ModelBreakdown from '@/app/_components/ModelBreakdown'
+import { modelBreakdown } from '@/lib/models'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,11 +33,12 @@ export default async function Dashboard() {
   const notLinked = ownOnly && !user?.advisor_name
   const showKpi = role === 'owner' || role === 'manager' || role === 'executive' // management scorecard
 
-  const [rows, waiting, funnel, kpi] = await Promise.all([
+  const [rows, waiting, funnel, kpi, models] = await Promise.all([
     showMoney ? getRecords() : Promise.resolve([]),
     showMoney ? proposedCount() : Promise.resolve(0),
     notLinked ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
     showKpi ? getScorecard() : Promise.resolve(null),
+    showKpi ? modelBreakdown(null) : Promise.resolve(null),
   ])
 
   // ── The Money row ───────────────────────────────────────────────
@@ -61,6 +64,9 @@ export default async function Dashboard() {
       ) : funnel ? (
         <FunnelBar title={ownOnly ? 'Your car sales pipeline' : 'Car sales pipeline'} stages={funnel.stages} />
       ) : null}
+
+      {/* Model breakdown — management only */}
+      {models ? <ModelBreakdown rows={models} /> : null}
 
       {/* KPI scorecard — management only */}
       {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} /> : null}

@@ -26,7 +26,7 @@ export async function lookupSession(token: string | undefined): Promise<{ sessio
     const h = await sha256hex(token)
     const url =
       `${base()}/rest/v1/app_sessions?token_hash=eq.${h}` +
-      `&select=id,expires_at,user:app_users(id,email,name,role,status,advisor_name)&limit=1`
+      `&select=id,expires_at,user:app_users(id,email,name,display_name,role,status,advisor_name)&limit=1`
     const res = await fetch(url, {
       headers: { apikey: key(), Authorization: `Bearer ${key()}` },
       cache: 'no-store',
@@ -40,7 +40,8 @@ export async function lookupSession(token: string | undefined): Promise<{ sessio
     if (row.user.status !== 'active') return null
     return {
       sessionId: row.id,
-      user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, advisor_name: row.user.advisor_name ?? null },
+      // The Owner-chosen display name replaces the person's own name everywhere in the app.
+      user: { id: row.user.id, email: row.user.email, name: (row.user.display_name || '').trim() || row.user.name, role: row.user.role, advisor_name: row.user.advisor_name ?? null },
     }
   } catch {
     return null

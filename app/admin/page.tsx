@@ -29,7 +29,7 @@ export default async function AdminPage() {
   const [{ data: users }, { data: activity }, advisors, lastRun] = await Promise.all([
     supabase
       .from('app_users')
-      .select('id,email,name,role,status,created_at,last_login_at,advisor_name')
+      .select('id,email,name,display_name,role,status,created_at,last_login_at,advisor_name')
       .order('created_at', { ascending: true }),
     supabase
       .from('app_activity')

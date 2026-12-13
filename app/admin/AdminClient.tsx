@@ -2,12 +2,13 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ROLES, ROLE_LABEL, ROLE_BLURB, assignableRoles, canManageUser, type Role } from '@/lib/roles'
-import { changeRole, inviteUser, newLink, removeUser, setAdvisorName, setDisabled, type AdminResult } from './actions'
+import { changeRole, inviteUser, newLink, removeUser, setAdvisorName, setDisabled, setDisplayName, type AdminResult } from './actions'
 
 export type TeamRow = {
   id: number; email: string; name: string; role: Role
   status: 'invited' | 'active' | 'disabled'; created_at: string; last_login_at: string | null
   advisor_name: string | null
+  display_name: string | null
 }
 export type ActivityRow = { id: number; at: string; user_email: string | null; action: string; detail: Record<string, any> }
 
@@ -33,6 +34,8 @@ const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {
   user_removed: d => `removed ${d.email}`,
   approved: d => `approved action #${d.action_id} (${d.agent})${d.ok === false ? ' — but it failed' : ''}`,
   kpi_targets_saved: d => `saved ${d.year} KPI targets (${d.cells} cells)`,
+  display_name_set: d => (d.display_name ? `set ${d.email}'s display name to "${d.display_name}"` : `cleared ${d.email}'s display name`),
+  model_group_set: d => `put model code ${d.code} under ${d.group}`,
   dealer_sync: d => `synced dealer data (${d.sales} sales, ${d.orders} open orders, ${d.stock} stock)`,
   advisor_linked: d => (d.advisor ? `linked ${d.email} to advisor "${d.advisor}"` : `unlinked ${d.email} from their advisor`),
   proof_uploaded: d => `uploaded a ${String(d.kind ?? '').replace(/_/g, ' ')} proof (RM ${d.amount}) for ${d.chassis_no ?? d.rco_no}`,
@@ -43,6 +46,9 @@ const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {
 
 export default function AdminClient({ meId, meRole, team, advisors, activity }: { meId: number; meRole: Role; team: TeamRow[]; advisors: string[]; activity: ActivityRow[] }) {
   const roleChoices = assignableRoles(meRole)
+  // Activity log shows each person's display name (or name) instead of their email.
+  const byEmail = new Map(team.map(u => [u.email, (u.display_name || '').trim() || u.name || u.email]))
+  const shownName = (email: string | null) => (email ? byEmail.get(email) ?? email : 'someone')
   const router = useRouter()
   const [pending, start] = useTransition()
   const [notice, setNotice] = useState<AdminResult | null>(null)
@@ -125,7 +131,7 @@ export default function AdminClient({ meId, meRole, team, advisors, activity }: 
         <div className="abox-b flush">
           <table className="tbl admin-tbl">
             <thead>
-              <tr><th>Name</th><th>Email</th><th>Role</th><th>Advisor in reports</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
+              <tr><th>Name</th><th>Display name</th><th>Email</th><th>Role</th><th>Advisor in reports</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {team.map(u => {
@@ -134,6 +140,25 @@ export default function AdminClient({ meId, meRole, team, advisors, activity }: 
                 return (
                   <tr key={u.id}>
                     <td data-label="Name"><b>{u.name || '—'}</b>{me ? <span className="you"> (you)</span> : null}</td>
+                    <td data-label="Display name">
+                      {meRole === 'owner' ? (
+                        <input
+                          className="role-select"
+                          style={{ width: 140 }}
+                          defaultValue={u.display_name ?? ''}
+                          placeholder={u.name || 'Display name'}
+                          aria-label={`Display name for ${u.name || u.email}`}
+                          disabled={pending}
+                          onBlur={e => {
+                            const v = e.currentTarget.value.trim()
+                            if (v !== (u.display_name ?? '')) run(() => setDisplayName(u.id, v))
+                          }}
+                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                        />
+                      ) : (
+                        u.display_name || '—'
+                      )}
+                    </td>
                     <td data-label="Email">{u.email}</td>
                     <td data-label="Role">
                       {locked ? (
@@ -223,7 +248,7 @@ export default function AdminClient({ meId, meRole, team, advisors, activity }: 
               {activity.map(a => (
                 <li key={a.id} className={a.action === 'login_failed' || a.action === 'login_blocked' ? 'warn' : ''}>
                   <span className="act-when">{when(a.at)}</span>
-                  <span className="act-what"><b>{a.user_email ?? 'someone'}</b> {(ACTION_TEXT[a.action] ?? (() => a.action))(a.detail ?? {})}</span>
+                  <span className="act-what"><b>{shownName(a.user_email)}</b> {(ACTION_TEXT[a.action] ?? (() => a.action))(a.detail ?? {})}</span>
                 </li>
               ))}
             </ul>

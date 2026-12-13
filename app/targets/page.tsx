@@ -1,16 +1,18 @@
 import { requireUser } from '@/lib/auth'
 import { getTargets, nowMY } from '@/lib/kpi'
 import TargetsForm from './TargetsForm'
+import ModelGroupsForm from './ModelGroupsForm'
+import { modelCodeFamilies } from '@/lib/models'
 
 export const dynamic = 'force-dynamic'
 
 // KPI Targets — Owner / Manager enter the year's targets for the Dashboard scorecard.
 export default async function TargetsPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
-  await requireUser(['owner', 'manager'])
+  const me = await requireUser(['owner', 'manager'])
   const { year: y } = await searchParams
   const now = nowMY()
   const year = y && /^\d{4}$/.test(y) ? Number(y) : now.year
-  const targets = await getTargets(year)
+  const [targets, families] = await Promise.all([getTargets(year), modelCodeFamilies()])
   return (
     <>
       <h1 className="ph">KPI Targets 🎯</h1>
@@ -26,6 +28,7 @@ export default async function TargetsPage({ searchParams }: { searchParams: Prom
         <button className="btn ghost" type="submit">Show</button>
       </form>
       <TargetsForm key={year} year={year} initial={targets} />
+      <ModelGroupsForm families={families} canEdit={me.role === 'owner'} />
     </>
   )
 }

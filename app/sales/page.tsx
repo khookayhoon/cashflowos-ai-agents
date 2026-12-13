@@ -19,6 +19,9 @@ import {
 import Stat from '@/app/_components/Stat'
 import ProofUpload from '@/app/_components/ProofUpload'
 import ProofReview, { ProofLinks } from '@/app/_components/ProofReview'
+import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
+import { getModelGroupMap } from '@/lib/models'
+import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,14 +29,15 @@ const MAX_ROWS = 300
 const PILL: Record<Disbursement, string> = { cash: '', before_cutoff: 'paid', received: 'paid', submitted: 'pending', awaiting: 'waiting' }
 const rmFmt = (n: number) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { maximumFractionDigits: 2 })
 
-export default async function Sales({ searchParams }: { searchParams: Promise<{ q?: string; month?: string }> }) {
+export default async function Sales({ searchParams }: { searchParams: Promise<{ q?: string; month?: string; model?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor', 'admin'])
   const sp = await searchParams
   const q = typeof sp.q === 'string' ? sp.q.slice(0, 80) : ''
   const month = typeof sp.month === 'string' && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : ''
 
   const unlinked = advisorUnlinked(user)
-  const [all, pending] = await Promise.all([getSales(user), getPendingProofs(user)])
+  const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
+  const [all, pending, groupMap] = await Promise.all([getSales(user), getPendingProofs(user), getModelGroupMap()])
 
   const today = todayKL()
   const year = today.slice(0, 4)
@@ -44,7 +48,10 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   const awaiting = all.filter(s => s.disbursement === 'awaiting' || s.disbursement === 'submitted').length
 
   const months = [...new Set(all.map(s => (s.invoice_date ?? '').slice(0, 7)).filter(Boolean))].sort().reverse()
-  const rows = filterSales(all, { q, month })
+  const filtered = filterSales(all, { q, month }).map(s => ({ ...s, group: groupOf(groupMap, s.model_code) }))
+  const modelCounts = emptyCounts()
+  for (const s of filtered) modelCounts[s.group]++
+  const rows = model ? filtered.filter(s => s.group === model) : filtered
   const shown = rows.slice(0, MAX_ROWS)
   const canUpload = can.uploadProof(user.role)
 
@@ -117,7 +124,10 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
         </section>
       ) : null}
 
+      <ModelPills path="/sales" counts={modelCounts} active={model} params={{ q, month }} />
+
       <form className="dt-filter" method="get" role="search">
+        {model ? <input type="hidden" name="model" value={model} /> : null}
         <label htmlFor="sales-q" className="sr">Search sales</label>
         <input id="sales-q" name="q" type="search" defaultValue={q} placeholder="Model, customer, reg, chassis, advisor…" />
         <label htmlFor="sales-month" className="sr">Invoice month</label>
@@ -126,7 +136,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
           {months.map(m => <option key={m} value={m}>{fmtMonth(m)}</option>)}
         </select>
         <button type="submit" className="btn">Filter</button>
-        {q || month ? <Link href="/sales" className="btn ghost">Clear</Link> : null}
+        {q || month || model ? <Link href="/sales" className="btn ghost">Clear</Link> : null}
       </form>
 
       {all.length === 0 ? (
@@ -164,7 +174,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
                   <td data-label="Invoice date">{fmtDate(s.invoice_date)}</td>
                   <td data-label="Invoice no">{s.invoice_no ?? '—'}</td>
                   <td data-label="Model">
-                    {s.model_code ?? '—'}
+                    <b>{s.group}</b> {s.model_code ?? '—'}
                     <span className="dt-sub">{s.chassis_no}</span>
                   </td>
                   <td data-label="Colour">{s.colour ?? '—'}</td>

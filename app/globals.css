@@ -422,3 +422,12 @@ code {
 .kpi-wait { margin: 8px 0 0; font-size: 12px; color: var(--ink-faint); font-style: italic; }
 .tgt-tbl input { width: 70px; padding: 6px 7px; border: 1px solid var(--t-grey); border-radius: 6px; font-size: 13px; font-family: inherit; }
 .tgt-wrap { overflow-x: auto; }
+
+/* ===== MODEL BREAKDOWN ===== */
+.model-tbl tr.others td { color: var(--ink-soft); }
+.model-tbl tr.total td { border-top: 2px solid var(--t-black); }
+.model-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.model-pill { display: inline-flex; gap: 6px; align-items: center; padding: 5px 11px; border-radius: var(--r-pill); border: 1px solid var(--t-grey); background: var(--card); color: var(--ink); font-size: 13px; text-decoration: none; }
+.model-pill b { font-weight: 700; }
+.model-pill.on { background: var(--t-black); border-color: var(--t-black); color: var(--t-white); }
+.order-tabs { display: flex; gap: 6px; margin: 6px 0 12px; }

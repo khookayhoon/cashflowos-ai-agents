@@ -4,6 +4,7 @@ import { rm } from '@/lib/records'
 import { getCarFunnel } from './funnel'
 import { getScorecard } from '@/lib/kpi'
 import { MONTHS } from '@/lib/kpi-defs'
+import { modelBreakdown } from '@/lib/models'
 
 // The 8am Dealer Morning Brief (Telegram HTML). Pure read-only: builds the text +
 // a snapshot of today's numbers (stored by the cron so tomorrow can show deltas).
@@ -37,7 +38,8 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
   const yesterday = addDays(today, -1)
   const errs: string[] = []
 
-  const [funnel, kpi, orders, freeStock, allocDue, bankWaitingRows, proofs, proposed, newInvoices] = await Promise.all([
+  const [models, funnel, kpi, orders, freeStock, allocDue, bankWaitingRows, proofs, proposed, newInvoices] = await Promise.all([
+    modelBreakdown(null),
     getCarFunnel(null),
     getScorecard(),
     all<any>(errs, 'orders', (a, b) => supabase.from('dealer_orders').select('rco_no,model_code,advisor_name,rco_aging_days,rco_date').eq('active', true).order('rco_no').range(a, b)),
@@ -86,9 +88,15 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
 
   // 2) Pipeline
   L.push('', '<b>2 · Car pipeline</b>')
-  L.push(`📋 ${booked}${delta(booked, prev?.booked)} open bookings → 🚗 ${matched}${delta(matched, prev?.matched)} matched`)
+  const outN = models.reduce((s, r) => s + r.ordersOutstanding, 0)
+  const mtdN = models.reduce((s, r) => s + r.ordersMtd, 0)
+  L.push(`📋 ${booked}${delta(booked, prev?.booked)} open bookings (${outN} outstanding · ${mtdN} MTD) → 🚗 ${matched}${delta(matched, prev?.matched)} matched`)
   L.push(`🧾 ${invoicedMonth}${sameMonth ? delta(invoicedMonth, prev?.invoicedMonth) : ''} invoiced · 🪪 ${registeredMonth}${sameMonth ? delta(registeredMonth, prev?.registeredMonth) : ''} registered (this month)`)
   L.push(`Yesterday: ${newInvoices.count ?? 0} car${(newInvoices.count ?? 0) === 1 ? '' : 's'} invoiced`)
+
+  // 2b) By model
+  L.push('', '<b>By model</b> <i>(sold MTD / YTD · orders out+MTD · stock free)</i>')
+  for (const r of models) L.push(`• ${r.group}: ${r.salesMtd} / ${r.salesYtd} · ${r.ordersOutstanding}+${r.ordersMtd} · ${r.stock} (${r.freeStock})`)
 
   // 3) KPI
   L.push('', `<b>3 · KPI — YTD to ${MONTHS[kpi.month - 1]}</b>`)
@@ -116,7 +124,8 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
   L.push(`🙋 Approvals waiting for your YES: <b>${nYes}</b>`)
 
   const facts = {
-    pipeline: { booked, matched, invoicedMonth, registeredMonth, invoicedYesterday: newInvoices.count ?? 0 },
+    byModel: models,
+    pipeline: { booked, outstanding: outN, mtd: mtdN, matched, invoicedMonth, registeredMonth, invoicedYesterday: newInvoices.count ?? 0 },
     kpi: kpi.cards.filter(c => c.hasActual || c.hasTarget).map(c => ({ kpi: c.short, actual: c.actual, target: c.target, pct: c.pct, gapPoints: c.gapPoints })),
     money: { bankWaiting: bank.length, bankWaitingRM: bankRM, proofsWaiting: nProofs },
     attention: { agedBookings: aged.length, topAged: aged.slice(0, 3).map(o => ({ rco: o.rco_no, model: o.model_code, days: o.age, advisor: o.advisor_name })), freeStockOver60: oldFree.length, fdpPaymentsDue3d: due.length, approvalsWaiting: nYes },

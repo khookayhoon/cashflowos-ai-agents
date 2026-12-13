@@ -35,3 +35,18 @@ export async function saveTargets(
   revalidatePath('/')
   return { ok: true, message: `Saved ${year} targets.` }
 }
+
+// Owner only: put a model-code family into one of the 5 main models or Others.
+export async function setModelGroup(prefix: string, group: string): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser(['owner'])
+  const { isModelGroup } = await import('@/lib/model-defs')
+  const code = String(prefix ?? '').trim().toUpperCase()
+  if (!/^[A-Z0-9]{3,12}$/.test(code)) return { ok: false, message: 'Invalid model code.' }
+  if (!isModelGroup(group)) return { ok: false, message: 'Pick Vios, Yaris, Cross, Hilux, Veloz or Others.' }
+  const { error } = await supabase.from('model_groups').upsert({ code_prefix: code, model_group: group, updated_by: user.email, updated_at: new Date().toISOString() }, { onConflict: 'code_prefix' })
+  if (error) return { ok: false, message: error.message }
+  await logActivity(user, 'model_group_set', { code, group })
+  revalidatePath('/targets')
+  revalidatePath('/')
+  return { ok: true, message: `${code} → ${group}` }
+}
