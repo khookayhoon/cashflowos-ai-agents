@@ -549,3 +549,17 @@ code {
 .ofl select { font-size: 13px; padding: 5px 8px; min-width: 150px; }
 .reg-check { display: block; margin-top: 4px; font-size: 11px; color: #166534; white-space: nowrap; }
 .reg-check.todo { color: #166534; font-weight: 700; }
+
+/* ── Advisor dashboard + Add-a-lead form ─────────────────────────── */
+.lead-add-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; flex-wrap: wrap; }
+.lead-form .abox-h h2 { margin: 0; }
+.lead-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 14px; }
+.lead-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.lead-grid input, .lead-grid select, .lead-grid textarea { font: inherit; font-weight: 400; font-size: 14px; padding: 8px 10px; border: 1px solid var(--t-light-grey); border-radius: 6px; background: #fff; color: var(--ink); }
+.lead-grid .wide { grid-column: 1 / -1; }
+.lead-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.todo-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.todo-list a { color: inherit; text-decoration: none; }
+.todo-list a:hover { text-decoration: underline; }
+.todo-list b { color: var(--t-red); }
+.tbl tr.lb-me td { background: var(--clay-tint); }

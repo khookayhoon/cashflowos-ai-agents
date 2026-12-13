@@ -1,0 +1,187 @@
+// 🧑‍💼 The Advisor's Dashboard (role = advisor, linked to an advisor name).
+// Five blocks, top to bottom:
+//   ① My month scorecard — sales / orders vs commitment, YTD %, productivity, leads keyed in vs target
+//   ② My car-sales pipeline (the same funnel management sees, limited to me)
+//   ③ My to-do today — bookings with no Order Type / LoU / car, bank disbursements waiting on my proof
+//   ④ My follow-ups — my leads + my items (tasks, TSS, SSI & NPS, insurance, activities) due today or overdue
+//   ⑤ Leaderboard — where I rank this month on cars invoiced
+// Everything is scoped to the advisor: getOrders / getSales already return only their rows.
+import Link from 'next/link'
+import type { SessionUser } from '@/lib/session-core'
+import { getRecords, type Rec } from '@/lib/records'
+import { getAdvisors } from '@/lib/advisors'
+import { getCarFunnel } from '@/lib/dealer/funnel'
+import { getOrders, getSales, todayKL, fmtDate } from '@/lib/dealer/data'
+import { saCommitments } from '@/lib/sa'
+import { getLeadTargets, isMyLead, isOpenLead, createdMonthMY, LEAD_SOURCES } from '@/lib/leads'
+import { MONTHS } from '@/lib/kpi-defs'
+import FunnelBar from './FunnelBar'
+import Stat from './Stat'
+import AddLeadForm from './AddLeadForm'
+
+// Categories (besides leads) that can carry meta.advisor and a due date.
+const FOLLOW_CATS: Record<string, { label: string; href: string }> = {
+  task: { label: 'Task', href: '/tasks' },
+  tss: { label: 'TSS', href: '/tss' },
+  ssi_nps: { label: 'SSI & NPS', href: '/ssi-nps' },
+  insurance_renewal: { label: 'Insurance', href: '/insurance-renewal' },
+  activity: { label: 'Activity', href: '/activities' },
+}
+const DONE = ['done', 'closed', 'completed', 'renewed', 'lost']
+
+const of = (a: number, b: number | null | undefined) => `${a} / ${b ?? '—'}`
+const pct = (a: number, b: number | null | undefined) => (b ? Math.round((a / b) * 100) : null)
+
+// previewOf: set when an Owner / Manager is viewing as this advisor (read-only — no Add-a-lead form).
+export default async function AdvisorDashboard({ user, previewOf }: { user: SessionUser; previewOf?: string }) {
+  const today = todayKL()
+  const [year, month] = today.split('-').map(Number)
+  const ym = today.slice(0, 7)
+  const adv = await getAdvisors()
+  const me = adv.short(user.advisor_name)
+
+  const [funnel, sa, orders, sales, records, leadTargets] = await Promise.all([
+    getCarFunnel(user.advisor_name),
+    saCommitments(null).catch(() => null),
+    getOrders(user).catch(() => []),
+    getSales(user).catch(() => []),
+    getRecords(),
+    getLeadTargets(year, month),
+  ])
+
+  // ① scorecard
+  const mine = sa?.rows.find(r => r.short.toUpperCase() === me.toUpperCase()) ?? null
+  const myLeads = records.filter(r => isMyLead(r, me))
+  const leadsThisMonth = myLeads.filter(r => createdMonthMY(r) === ym).length
+  const leadTarget = leadTargets.get(me.toUpperCase()) ?? null
+  const leadsShort = leadTarget != null && leadsThisMonth < leadTarget
+  const salesPct = mine ? pct(mine.salesMtd, mine.commitMtd) : null
+
+  // ③ to-do
+  const noType = orders.filter(o => !o.input.payment_type)
+  const needLou = orders.filter(o => o.input.payment_type === 'loan' && !o.lou)
+  const noCar = orders.filter(o => !o.matched_chassis)
+  const needProof = sales.filter(s => s.disbursement === 'awaiting')
+  const todo: { n: number; text: string; href: string }[] = [
+    { n: needProof.length, text: 'bank disbursement(s) waiting for your payment proof', href: '/sales' },
+    { n: needLou.length, text: 'loan booking(s) still need the LoU attached', href: '/orders' },
+    { n: noType.length, text: 'booking(s) without Order Type (Cash / Loan / PO) keyed in', href: '/orders' },
+    { n: noCar.length, text: 'booking(s) not yet matched to a car', href: '/orders' },
+  ].filter(t => t.n > 0)
+
+  // ④ follow-ups due today or overdue
+  const dueSoon = (r: Rec) => !!r.due_date && r.due_date <= today
+  const leadFollow = myLeads.filter(r => isOpenLead(r) && dueSoon(r))
+  const otherFollow = records.filter(r =>
+    r.category && FOLLOW_CATS[r.category] &&
+    String(r.meta?.advisor ?? '').toUpperCase() === me.toUpperCase() &&
+    !DONE.includes((r.status || '').toLowerCase()) && dueSoon(r))
+  const follow = [
+    ...leadFollow.map(r => ({ r, kind: 'Lead', href: '/leads' })),
+    ...otherFollow.map(r => ({ r, kind: FOLLOW_CATS[r.category!].label, href: FOLLOW_CATS[r.category!].href })),
+  ].sort((a, b) => (a.r.due_date! < b.r.due_date! ? -1 : 1))
+
+  // ⑤ leaderboard — cars invoiced this month, then bookings
+  const board = [...(sa?.rows ?? [])].sort((a, b) => b.salesMtd - a.salesMtd || b.ordersMtd - a.ordersMtd)
+  const myRank = board.findIndex(r => r.short.toUpperCase() === me.toUpperCase()) + 1
+
+  return (
+    <>
+      {previewOf ? (
+        <div className="banner info">Viewing <b>{previewOf}</b>’s dashboard, exactly as they see it. <Link href="/">← Back to my dashboard</Link></div>
+      ) : null}
+      <h1 className="ph">My Dashboard</h1>
+      <p className="cap">Hi {user.name.split(' ')[0]} — your month, your pipeline, and what to do today.</p>
+
+      {/* ① My month scorecard */}
+      <p className="rowlabel">My {MONTHS[month - 1]} scorecard</p>
+      <div className="grid">
+        <Stat label={`Sales / commitment${salesPct != null ? ` (${salesPct}%)` : ''}`} value={mine ? of(mine.salesMtd, mine.commitMtd) : '—'} yes={salesPct != null && salesPct < 100} href="/sales" />
+        <Stat label="Bookings / order commit" value={mine ? of(mine.ordersMtd, mine.orderCommitMtd) : '—'} href="/orders" />
+        <Stat label="Year to date %" value={mine?.pctYtd != null ? `${mine.pctYtd}%` : '—'} yes={mine?.pctYtd != null && mine.pctYtd < 100} />
+        <Stat label="Cars / month vs target" value={mine ? of(mine.productivity, mine.productivityTarget) : '—'} yes={!!mine && mine.productivityTarget != null && mine.productivity < mine.productivityTarget} />
+        <Stat label="Leads keyed in / target" value={of(leadsThisMonth, leadTarget)} yes={leadsShort} href="/leads" />
+      </div>
+      {leadTarget != null && leadsShort ? (
+        <p className="cap" style={{ marginTop: -14 }}>
+          <b>{leadTarget - leadsThisMonth}</b> more lead{leadTarget - leadsThisMonth === 1 ? '' : 's'} to key in this month.
+        </p>
+      ) : null}
+      {previewOf ? null : <AddLeadForm sources={LEAD_SOURCES} />}
+
+      {/* ② Pipeline */}
+      <FunnelBar title="My car sales pipeline" stages={funnel.stages} />
+
+      {/* ③ To-do today */}
+      <section className="abox">
+        <header className="abox-h"><h2>My to-do today</h2><span className="abox-count">{todo.reduce((s, t) => s + t.n, 0)}</span></header>
+        <div className="abox-b">
+          {todo.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>All caught up on your bookings and sales. 🎉</p>
+          ) : (
+            <ul className="todo-list">
+              {todo.map(t => (
+                <li key={t.text}><Link href={t.href}><b>{t.n}</b> {t.text} →</Link></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* ④ Follow-ups */}
+      <section className="abox">
+        <header className="abox-h"><h2>My follow-ups — today &amp; overdue</h2><span className="abox-count">{follow.length}</span></header>
+        <div className="abox-b flush">
+          {follow.length === 0 ? (
+            <p className="muted" style={{ margin: 14 }}>No follow-ups due. Set a “Follow up by” date when you add a lead.</p>
+          ) : (
+            <table className="tbl">
+              <thead><tr><th>Due</th><th>What</th><th>Who</th><th>Next step</th></tr></thead>
+              <tbody>
+                {follow.map(({ r, kind, href }) => {
+                  const late = r.due_date! < today
+                  return (
+                    <tr key={r.id}>
+                      <td data-label="Due" className={late ? 'pct-behind' : undefined}>{late ? fmtDate(r.due_date) : 'Today'}</td>
+                      <td data-label="What"><Link href={href}>{kind}</Link></td>
+                      <td data-label="Who">{r.title}{r.meta?.phone ? <span className="muted"> · {r.meta.phone}</span> : null}</td>
+                      <td data-label="Next step">{r.meta?.next ?? r.notes ?? '—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {/* ⑤ Leaderboard */}
+      {board.length ? (
+        <section className="abox">
+          <header className="abox-h">
+            <h2>Leaderboard — {MONTHS[month - 1]}</h2>
+            {myRank ? <span className="abox-count">You’re #{myRank} of {board.length}</span> : null}
+          </header>
+          <div className="abox-b flush">
+            <table className="tbl">
+              <thead><tr><th>#</th><th>Advisor</th><th>Cars invoiced</th><th>Bookings</th></tr></thead>
+              <tbody>
+                {board.map((r, i) => {
+                  const isMe = r.short.toUpperCase() === me.toUpperCase()
+                  return (
+                    <tr key={r.short} className={isMe ? 'lb-me' : undefined}>
+                      <td data-label="#">{i + 1}</td>
+                      <td data-label="Advisor">{isMe ? <b>{r.short} (you)</b> : r.short}</td>
+                      <td data-label="Cars invoiced">{r.salesMtd}</td>
+                      <td data-label="Bookings">{r.ordersMtd}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+    </>
+  )
+}

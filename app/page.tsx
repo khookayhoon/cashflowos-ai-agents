@@ -11,6 +11,9 @@ import ModelBreakdown from '@/app/_components/ModelBreakdown'
 import { modelBreakdown, unknownModelCodes } from '@/lib/models'
 import { saCommitments } from '@/lib/sa'
 import SaCommitments from '@/app/_components/SaCommitments'
+import AdvisorDashboard from '@/app/_components/AdvisorDashboard'
+import ViewAsAdvisor from '@/app/_components/ViewAsAdvisor'
+import { getAdvisors } from '@/lib/advisors'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,14 +29,28 @@ async function proposedCount(): Promise<number> {
   return count ?? 0
 }
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ as?: string }> }) {
   const user = await getCurrentUser()
+  const { as: asAdvisor } = await searchParams
   const role = user?.role ?? 'advisor'
   const showMoney = can.seeMoney(role)       // Advisors: funnel only, no money totals
   const canApprove = can.approve(role)      // only roles that can approve get the link
   const ownOnly = !can.seeAllDealerData(role) // Advisors: their own pipeline
   const notLinked = ownOnly && !user?.advisor_name
   const showKpi = role === 'owner' || role === 'manager' || role === 'executive' // management scorecard
+
+  // Advisors get their own dashboard (scorecard, to-do, follow-ups, leaderboard).
+  if (role === 'advisor' && user && !notLinked) return <AdvisorDashboard user={user} />
+
+  // Owner / Manager: "View as advisor" (?as=ShortName) — read-only preview of that advisor's dashboard.
+  const advisors = role === 'owner' || role === 'manager' ? await getAdvisors() : null
+  if (advisors && user && asAdvisor) {
+    const full = advisors.fullOf(asAdvisor)
+    if (full) {
+      return <AdvisorDashboard user={{ ...user, role: 'advisor', advisor_name: full, name: asAdvisor }} previewOf={asAdvisor} />
+    }
+  }
+  const viewAsList = advisors?.list.filter(a => a.active && a.full_name && a.short_name.toUpperCase() !== 'OFFICE' && !/house/i.test(a.role ?? '')).map(a => a.short_name) ?? []
 
   const showSa = showKpi || (ownOnly && !notLinked) // management: everyone; advisor: own row
   const [rows, waiting, funnel, kpi, models, unknownCodes, sa] = await Promise.all([
@@ -61,6 +78,7 @@ export default async function Dashboard() {
   return (
     <>
       <h1 className="ph">Dashboard</h1>
+      {viewAsList.length ? <ViewAsAdvisor advisors={viewAsList} /> : null}
       <p className="cap">{showMoney ? 'Your car sales pipeline, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
 
       {/* Row 1 — the car-sales funnel */}

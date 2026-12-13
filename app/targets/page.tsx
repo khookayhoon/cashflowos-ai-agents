@@ -5,6 +5,9 @@ import { getAdvisors } from '@/lib/advisors'
 import { supabase } from '@/lib/supabase'
 import { unknownModelCodes } from '@/lib/models'
 import { dmy, dmyTime } from '@/lib/fmt-date'
+import { getRecords } from '@/lib/records'
+import { getLeadTargets, isMyLead, createdMonthMY } from '@/lib/leads'
+import LeadTargetInput from '@/app/_components/LeadTargetInput'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,6 +19,8 @@ const n = (v: unknown) => (v == null || v === '' ? '—' : Number(v).toLocaleStr
 export default async function TargetsPage() {
   await requireUser(['owner', 'manager'])
   const { year, month } = nowMY()
+  const ym = `${year}-${String(month).padStart(2, '0')}`
+  const [leadTargets, records] = await Promise.all([getLeadTargets(year, month), getRecords()])
   const [t, adv, { data: models }, unknown, { data: lastRun }] = await Promise.all([
     getSheetTargets(year),
     getAdvisors(),
@@ -37,6 +42,31 @@ export default async function TargetsPage() {
         {folder ? <> (<a href={`https://drive.google.com/drive/folders/${folder}`} target="_blank" rel="noreferrer">open the Drive folder</a>)</> : null}.
         To change a target, an advisor or a model code, edit the sheet — KKH OS picks it up on the next sync{lastSync ? ` (last: ${lastSync})` : ''}.
       </p>
+
+      <section className="abox">
+        <header className="abox-h"><h2>Lead targets — {MONTHS[month - 1]} {year}</h2></header>
+        <div className="abox-b flush tgt-wrap">
+          <p className="cap" style={{ margin: '10px 14px' }}>
+            How many new leads each advisor should key in this month. Set here (not in the sheet) — type a number and press Enter. Advisors see it on their Dashboard.
+          </p>
+          <table className="tbl">
+            <thead><tr><th>Advisor</th><th>Lead target</th><th>Keyed in so far</th></tr></thead>
+            <tbody>
+              {adv.list.filter(a => a.active && a.short_name.toUpperCase() !== 'OFFICE' && !/house/i.test(a.role ?? '')).map(a => {
+                const target = leadTargets.get(a.short_name.toUpperCase()) ?? null
+                const done = records.filter(r => isMyLead(r, a.short_name) && createdMonthMY(r) === ym).length
+                return (
+                  <tr key={a.short_name}>
+                    <td data-label="Advisor"><b>{a.short_name}</b></td>
+                    <td data-label="Lead target"><LeadTargetInput shortName={a.short_name} year={year} month={month} value={target} /></td>
+                    <td data-label="Keyed in so far" className={target != null && done < target ? 'pct-behind' : undefined}>{done}{target != null ? ` / ${target}` : ''}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section className="abox">
         <header className="abox-h"><h2>Outlet — {year} monthly targets vs actual sales</h2></header>

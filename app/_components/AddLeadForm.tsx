@@ -1,0 +1,61 @@
+'use client'
+
+// "Add a lead" form — on the advisor Dashboard and the Leads tab. Advisors' leads
+// are tagged to them automatically; Owner / Manager / Executive pick the advisor.
+import { useActionState, useEffect, useRef, useState } from 'react'
+import { addLead, type LeadResult } from '@/app/leads/actions'
+
+export default function AddLeadForm({ sources, advisors, startOpen = false }: {
+  sources: readonly string[]
+  advisors?: string[] // only for non-advisors: who the lead belongs to
+  startOpen?: boolean
+}) {
+  const [open, setOpen] = useState(startOpen)
+  const [state, action, pending] = useActionState<LeadResult | null, FormData>(addLead, null)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => { if (state?.ok) formRef.current?.reset() }, [state])
+
+  if (!open) {
+    return (
+      <div className="lead-add-bar">
+        <button type="button" className="btn" onClick={() => setOpen(true)}>＋ Add a lead</button>
+        {state?.ok ? <span className="pct-ok">{state.message}</span> : null}
+      </div>
+    )
+  }
+
+  return (
+    <section className="abox lead-form">
+      <header className="abox-h">
+        <h2>Add a lead</h2>
+        <button type="button" className="abox-x" aria-label="Close" onClick={() => setOpen(false)} style={{ position: 'static' }}>×</button>
+      </header>
+      <form ref={formRef} action={action} className="abox-b lead-grid">
+        {advisors ? (
+          <label>Advisor *
+            <select name="advisor" required defaultValue="">
+              <option value="" disabled>Choose…</option>
+              {advisors.map(a => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+        ) : null}
+        <label>Customer name *<input name="name" required maxLength={80} autoComplete="off" /></label>
+        <label>Phone *<input name="phone" required inputMode="tel" maxLength={30} placeholder="012-345 6789" autoComplete="off" /></label>
+        <label>Model interested<input name="model" maxLength={40} placeholder="e.g. Yaris, Vios, Hilux" /></label>
+        <label>Source
+          <select name="source" defaultValue="">
+            <option value="">—</option>
+            {sources.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
+        <label>Next step<input name="next" maxLength={120} placeholder="e.g. Test drive, send quotation" /></label>
+        <label>Follow up by<input name="follow_up" type="date" /></label>
+        <label className="wide">Notes<textarea name="notes" maxLength={500} rows={2} /></label>
+        <div className="wide lead-actions">
+          <button type="submit" className="btn" disabled={pending}>{pending ? 'Saving…' : 'Save lead'}</button>
+          {state ? <span className={state.ok ? 'pct-ok' : 'pct-behind'}>{state.message}</span> : null}
+        </div>
+      </form>
+    </section>
+  )
+}

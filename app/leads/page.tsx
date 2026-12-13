@@ -1,5 +1,8 @@
 import { getRecords, m, rm, type Rec } from '@/lib/records'
-import Empty from '@/app/_components/Empty'
+import AddLeadForm from '@/app/_components/AddLeadForm'
+import { requireUser } from '@/lib/auth'
+import { getAdvisors } from '@/lib/advisors'
+import { LEAD_SOURCES, leadAdvisor, isMyLead } from '@/lib/leads'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,16 +32,23 @@ function nextFollowUp(r: Rec): string {
 }
 
 export default async function Leads() {
-  const rows = await getRecords()
-  const leads = rows.filter(r => r.category === 'lead')
+  const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
+  const isAdvisor = user.role === 'advisor'
+  const [rows, adv] = await Promise.all([getRecords(), getAdvisors()])
+  const me = isAdvisor ? adv.short(user.advisor_name) : ''
+  // Advisors see only the leads they keyed in; everyone else sees all.
+  const leads = rows.filter(r => r.category === 'lead' && (!isAdvisor || isMyLead(r, me)))
+  const advisorNames = adv.list.filter(a => a.active && a.short_name.toUpperCase() !== 'OFFICE').map(a => a.short_name)
 
   return (
     <>
       <h1 className="ph">Leads 🎯</h1>
-      <p className="cap">Your funnel: new → appointment → closed → nurture.</p>
+      <p className="cap">{isAdvisor ? 'Your leads' : 'All leads'}: new → appointment → closed → nurture.</p>
+
+      {isAdvisor && !user.advisor_name ? null : <AddLeadForm sources={LEAD_SOURCES} advisors={isAdvisor ? undefined : advisorNames} />}
 
       {leads.length === 0 ? (
-        <Empty label="leads" />
+        <div className="empty">No leads yet — tap “Add a lead” to key in your first one.</div>
       ) : (
         <div className="cols">
           {COLUMNS.map(col => {
@@ -54,7 +64,11 @@ export default async function Leads() {
                   inCol.map(r => (
                     <div className="kc" key={r.id}>
                       <p className="t">{r.title}</p>
-                      <p className="s">Potential: {rm(potential(r))}</p>
+                      {r.meta?.phone || r.meta?.model ? (
+                        <p className="s">{[r.meta?.phone, r.meta?.model].filter(Boolean).join(' · ')}</p>
+                      ) : null}
+                      {!isAdvisor && leadAdvisor(r) ? <p className="s">Advisor: {leadAdvisor(r)}</p> : null}
+                      {potential(r) > 0 ? <p className="s">Potential: {rm(potential(r))}</p> : null}
                       <p className="s">Next: {nextFollowUp(r)}</p>
                     </div>
                   ))
