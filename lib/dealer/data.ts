@@ -273,10 +273,19 @@ export async function getSales(user: SessionUser, opts?: SalesOpts): Promise<Sal
 }
 
 // ── orders ────────────────────────────────────────────────────────────────
-export type OrderRow = DealerOrder & { aging: number | null; proofs: ProofRow[] }
+export type PaymentType = 'cash' | 'loan' | 'po'
+export const PAYMENT_TYPES: Array<[PaymentType, string]> = [['cash', 'Cash'], ['loan', 'Loan'], ['po', 'PO']]
+export type KkhOrderStatus = 'pending' | 'tagged' | 'registered'
+export const ORDER_STATUSES: Array<[KkhOrderStatus, string]> = [['pending', 'Pending'], ['tagged', 'Tagged'], ['registered', 'Registered']]
+
+/** Orders tab inputs (kept in order_inputs, never touched by a sync):
+ *  payment_type = Order Type and tgt_reg_date = Tgt Reg (the SA's), order_status = Status (Owner/Manager's). */
+export type OrderInput = { payment_type: PaymentType | null; tgt_reg_date: string | null; order_status: KkhOrderStatus | null }
+
+export type OrderRow = DealerOrder & { aging: number | null; proofs: ProofRow[]; input: OrderInput }
 
 const ORDER_COLS =
-  'rco_no,rco_date,ap_date,fdp_seq,model_code,matched_chassis,ext_colour,int_colour,model_year,advisor_name,customer_name,order_status,down_payment,e_drafter,e_excise,trade_in,jpj_reg,di_date,rco_aging_days'
+  'rco_no,rco_date,ap_date,fdp_seq,model_code,matched_chassis,ext_colour,int_colour,opt_accy,model_year,advisor_name,customer_name,order_status,down_payment,e_drafter,e_excise,trade_in,jpj_reg,di_date,rco_aging_days'
 
 /** Active bookings (oldest first) with proofs attached by RCO. Advisors: own rows only. */
 export async function getOrders(user: SessionUser): Promise<OrderRow[]> {
@@ -291,7 +300,8 @@ export async function getOrders(user: SessionUser): Promise<OrderRow[]> {
   })
   if (orders.length === 0) return []
 
-  const proofs = await getProofs({ rco_nos: orders.map(o => o.rco_no) })
+  const rcoNos = orders.map(o => o.rco_no)
+  const [proofs, inputs] = await Promise.all([getProofs({ rco_nos: rcoNos }), getOrderInputs(rcoNos)])
   const byRco = new Map<string, ProofRow[]>()
   for (const p of proofs) {
     if (!p.rco_no) continue
@@ -303,7 +313,23 @@ export async function getOrders(user: SessionUser): Promise<OrderRow[]> {
     ...o,
     aging: o.rco_aging_days ?? daysSince(o.rco_date),
     proofs: byRco.get(o.rco_no) ?? [],
+    input: inputs.get(o.rco_no) ?? { payment_type: null, tgt_reg_date: null, order_status: null },
   }))
+}
+
+/** Orders tab inputs (Order Type, Tgt Reg, Status) by RCO. Missing table → empty (run order-inputs.sql). */
+async function getOrderInputs(rcoNos: string[]): Promise<Map<string, OrderInput>> {
+  const out = new Map<string, OrderInput>()
+  const uniq = [...new Set(rcoNos.filter(Boolean))]
+  for (let i = 0; i < uniq.length; i += 200) {
+    const { data, error } = await supabase.from('order_inputs').select('rco_no,payment_type,tgt_reg_date,order_status').in('rco_no', uniq.slice(i, i + 200))
+    if (error) {
+      console.warn('[KKH] could not read order inputs:', error.message)
+      break
+    }
+    for (const r of data ?? []) out.set(r.rco_no, { payment_type: r.payment_type ?? null, tgt_reg_date: r.tgt_reg_date ?? null, order_status: r.order_status ?? null })
+  }
+  return out
 }
 
 // ── stock ─────────────────────────────────────────────────────────────────

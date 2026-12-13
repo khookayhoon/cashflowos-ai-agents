@@ -2,6 +2,9 @@
 //   • MTD         — booked this month (Malaysia time)
 //   • Outstanding — booked before this month and still not invoiced
 // Advisors see only their own bookings. Aged bookings (> 90 days) are flagged red.
+// Matched Chassis/Seq# + AP come from the Stock tab: once a car carries this RCO# (Toyota's
+// export or a KKH OS tag), its chassis / FDP seq and AP date show here.
+// Status (Pending / Tagged / Registered) is tagged by Owner/Manager; Order Type + Tgt Reg come from the SA.
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
 import { advisorUnlinked, fmtDate, getOrders, type OrderRow } from '@/lib/dealer/data'
@@ -12,6 +15,8 @@ import Stat from '@/app/_components/Stat'
 import ProofUpload from '@/app/_components/ProofUpload'
 import { ProofLinks } from '@/app/_components/ProofReview'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
+import OrderInputCell from '@/app/_components/OrderInputCell'
+import { getStockList } from '@/lib/dealer/stock-list'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,7 +35,33 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const { model: m } = await searchParams
   const model: ModelGroup | null = isModelGroup(m) ? m : null
   const unlinked = advisorUnlinked(user)
-  const [all, groupMap, adv] = await Promise.all([getOrders(user), getModelGroupMap(), getAdvisors()])
+  const isAdvisor = user.role === 'advisor'
+  // Status: Owner/Manager tag it. Order Type + Tgt Reg: the SA keys them in (Advisor view) — read-only here.
+  const canTagStatus = user.role === 'owner' || user.role === 'manager'
+  const [all, groupMap, adv, stockList] = await Promise.all([
+    getOrders(user),
+    getModelGroupMap(),
+    getAdvisors(),
+    isAdvisor ? Promise.resolve(null) : getStockList(user).catch(e => {
+      console.warn('[KKH] Orders: could not read stock list:', e?.message)
+      return null
+    }),
+  ])
+
+  // RCO# → the car carrying it in the Stock tab (prefer one that already has a chassis).
+  type Car = { chassis: string | null; seq: string | null; ap: string | null }
+  const carByRco = new Map<string, Car>()
+  for (const c of [...(stockList?.cars ?? []), ...(stockList?.nextCars ?? [])]) {
+    if (!c.rco) continue
+    const prev = carByRco.get(c.rco)
+    if (!prev || (!prev.chassis && c.chassis)) carByRco.set(c.rco, { chassis: c.chassis, seq: c.seq, ap: c.ap })
+  }
+  const carOf = (o: OrderRow): Car | null => {
+    const c = carByRco.get(o.rco_no.trim().toUpperCase())
+    if (c) return { chassis: c.chassis ?? o.matched_chassis, seq: c.seq ?? o.fdp_seq, ap: c.ap ?? o.ap_date }
+    if (o.matched_chassis) return { chassis: o.matched_chassis, seq: o.fdp_seq, ap: o.ap_date }
+    return null
+  }
 
   const monthStart = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7) + '-01'
   const monthName = MONTHS[Number(monthStart.slice(5, 7)) - 1]
@@ -42,11 +73,69 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const mtd = rows.filter(isMtd)
   const outstanding = rows.filter(o => !isMtd(o))
 
-  const matched = rows.filter(o => !!o.matched_chassis).length
+  const matched = rows.filter(o => (isAdvisor ? !!o.matched_chassis : !!carOf(o))).length
   const aged = rows.filter(o => (o.aging ?? 0) > AGED).length
   const canUpload = can.uploadProof(user.role)
 
   const table = (list: typeof rows) => (
+    <div className="tbl-scroll">
+    <table className="tbl order-tbl">
+      <thead>
+        <tr>
+          <th>RCO#</th><th>RCO Date</th><th>Model</th><th>Model Code</th><th>Col</th><th>Opt Accy</th><th>Customer</th>
+          <th>SA</th><th>Aging</th><th>Order Type</th><th>Proofs</th><th>Status</th><th>Matched Chassis/Seq#</th><th>AP</th><th>Tgt Reg</th>
+        </tr>
+      </thead>
+      <tbody>
+        {list.map(o => {
+          const isAged = (o.aging ?? 0) > AGED
+          const car = carOf(o)
+          return (
+            <tr key={o.rco_no}>
+              <td data-label="RCO#">{o.rco_no}</td>
+              <td data-label="RCO Date">{fmtDate(o.rco_date)}</td>
+              <td data-label="Model"><b>{o.group}</b></td>
+              <td data-label="Model Code">{o.model_code ?? '—'}</td>
+              <td data-label="Col">{o.ext_colour ?? '—'}</td>
+              <td data-label="Opt Accy">{o.opt_accy ?? <span className="muted">—</span>}</td>
+              <td data-label="Customer">{o.customer_name ?? '—'}</td>
+              <td data-label="SA">{adv.short(o.advisor_name)}</td>
+              <td data-label="Aging">{o.aging == null ? '—' : <span className={isAged ? 'dt-aged' : undefined}>{o.aging} days</span>}</td>
+              <td data-label="Order Type">
+                <OrderInputCell rcoNo={o.rco_no} field="payment_type" value={o.input.payment_type} editable={false} />
+              </td>
+              <td data-label="Proofs">
+                <div className="dt-proofs">
+                  <ProofLinks proofs={o.proofs} />
+                  {canUpload ? (
+                    <ProofUpload rcoNo={o.rco_no} defaultKind="booking_fee" carLabel={[`RCO ${o.rco_no}`, o.model_code, o.customer_name].filter(Boolean).join(' · ')} />
+                  ) : null}
+                </div>
+              </td>
+              <td data-label="Status">
+                <OrderInputCell rcoNo={o.rco_no} field="order_status" value={o.input.order_status} editable={canTagStatus} />
+              </td>
+              <td data-label="Matched Chassis/Seq#">
+                {car ? (
+                  <span>
+                    {car.chassis ?? <span className="muted">No chassis yet</span>}
+                    {car.seq ? <><br /><span className="cap">Seq {car.seq}</span></> : null}
+                  </span>
+                ) : <span className="muted">Not matched</span>}
+              </td>
+              <td data-label="AP">{car?.ap ? fmtDate(car.ap) : <span className="muted">—</span>}</td>
+              <td data-label="Tgt Reg">
+                <OrderInputCell rcoNo={o.rco_no} field="tgt_reg_date" value={o.input.tgt_reg_date} editable={false} />
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+    </div>
+  )
+
+  const advisorTable = (list: typeof rows) => (
     <table className="tbl">
       <thead>
         <tr>
@@ -89,6 +178,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     </table>
   )
 
+  // Advisors keep the original Orders view for now (owner's call); the new columns are Owner-side first.
+  const render = isAdvisor ? advisorTable : table
+
   return (
     <>
       <h1 className="ph">Orders 📋</h1>
@@ -112,9 +204,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       ) : (
         <>
           <p className="rowlabel">MTD — booked in {monthName} ({mtd.length})</p>
-          {mtd.length ? table(mtd) : <div className="empty">No bookings this month{model ? ` for ${model}` : ''} yet.</div>}
+          {mtd.length ? render(mtd) : <div className="empty">No bookings this month{model ? ` for ${model}` : ''} yet.</div>}
           <p className="rowlabel" style={{ marginTop: 28 }}>Outstanding — booked before {monthName} ({outstanding.length})</p>
-          {outstanding.length ? table(outstanding) : <div className="empty">No outstanding bookings{model ? ` for ${model}` : ''}.</div>}
+          {outstanding.length ? render(outstanding) : <div className="empty">No outstanding bookings{model ? ` for ${model}` : ''}.</div>}
         </>
       )}
     </>
