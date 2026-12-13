@@ -134,6 +134,14 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
 
   // 5) Attention
   L.push('', '<b>5 · Attention</b>')
+  // New month: remind the owner to update all stock before starting the new Stock list.
+  {
+    const { data: sm } = await supabase.from('app_settings').select('value').eq('key', 'stock_month').maybeSingle()
+    const cal = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)
+    if (sm?.value && /^\d{4}-\d{2}$/.test(sm.value) && cal > sm.value) {
+      L.push(`📅 <b>New month:</b> update all stock (Toyota exports + your FDP N sheet → Sync now), check every car is accounted for, then press <b>Start ${cal} list</b> on the Stock tab. Still showing ${sm.value}.`)
+    }
+  }
   L.push(`⏳ Bookings over 90 days: <b>${aged.length}</b>`)
   for (const o of aged.slice(0, 3)) L.push(`   • ${esc(o.rco_no)} ${esc(o.model_code)} — ${o.age}d — ${esc(adv.short(o.advisor_name))}`)
   L.push(`🏷️ Free stock over 60 days: <b>${oldFree.length}</b>${oldFree[0] ? ` (oldest ${esc(oldFree[0].model_code)}, ${oldFree[0].age}d)` : ''}`)

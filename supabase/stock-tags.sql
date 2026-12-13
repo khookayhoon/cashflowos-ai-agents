@@ -40,3 +40,13 @@ create table if not exists car_plan (car_key text primary key, in_type text, fro
 alter table car_plan enable row level security;
 grant all on car_plan to service_role;
 notify pgrst, 'reload schema';
+
+-- Stock ledger: full FDP N sheet columns + the current stock month (month rollover).
+alter table fdp_plan add column if not exists model_code text, add column if not exists colour text, add column if not exists accy text,
+  add column if not exists status text, add column if not exists location text, add column if not exists rco_no text,
+  add column if not exists customer text, add column if not exists sa_name text, add column if not exists di text, add column if not exists model_year text;
+create table if not exists app_settings (key text primary key, value text, updated_by text, updated_at timestamptz not null default now());
+alter table app_settings enable row level security;
+grant all on app_settings to service_role;
+insert into app_settings (key, value, updated_by) values ('stock_month', '2026-12', 'setup') on conflict (key) do nothing;
+notify pgrst, 'reload schema';

@@ -13,13 +13,15 @@ import Stat from '@/app/_components/Stat'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import StockTagCell from '@/app/_components/StockTagCell'
 import StockPlanCell from '@/app/_components/StockPlanCell'
+import StockRolloverButton from '@/app/_components/StockRolloverButton'
+import { dmy } from '@/lib/fmt-date'
 import { isModelGroup, type ModelGroup } from '@/lib/model-defs'
 
 export const dynamic = 'force-dynamic'
 
 const TYPES: CarType[] = ['STOCK', 'IN_TRANSIT', 'FDP']
-const TYPE_LABEL: Record<string, string> = { STOCK: 'Ready stock', IN_TRANSIT: 'In transit', FDP: 'FDP' }
-const TYPE_PILL: Record<string, string> = { STOCK: 'paid', IN_TRANSIT: 'pending', FDP: 'open' }
+const TYPE_LABEL: Record<string, string> = { STOCK: 'Ready stock', IN_TRANSIT: 'In transit', FDP: 'FDP', SWAP_IN: 'Swap in (no chassis yet)', MANUAL: 'Only in your sheet' }
+const TYPE_PILL: Record<string, string> = { STOCK: 'paid', IN_TRANSIT: 'pending', FDP: 'open', SWAP_IN: 'pending', MANUAL: 'pending' }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const fmtYm = (m: string | null) => (m ? `${MON[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}` : '—')
@@ -100,7 +102,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
   const tab: 'n' | 'n1' = sp.fdp === 'n1' ? 'n1' : 'n'
   const canTag = user.role === 'owner' || user.role === 'manager'
 
-  const [{ cars: nCars, nextCars: n1Cars, swaps, openBookings, outlets, allOutlets, month, nextMonth }, adv] = await Promise.all([getStockList(user), getAdvisors()])
+  const [{ cars: nCars, nextCars: n1Cars, openBookings, outlets, allOutlets, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }, adv] = await Promise.all([getStockList(user), getAdvisors()])
   const outletOpts = outlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allOutletOpts = allOutlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allCars = tab === 'n' ? nCars : n1Cars
@@ -134,6 +136,18 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
     <>
       <h1 className="ph">Stock 🏷️</h1>
       <p className="cap">Ready stock, cars on the way and FDP allocation — sorted by model code. A car with no booking is FFS.</p>
+
+      {needsRollover ? (
+        <div className="banner warn rollover">
+          <b>📅 It's {longYm(calendarMonth)} — update all stock before starting the {longYm(calendarMonth)} list.</b>
+          <ol>
+            <li>Put the latest Toyota exports and your FDP N sheet in the Drive folder, then press Sync now.</li>
+            <li>Check every {cur} car is accounted for below: in stock, Swap/D2D out, or Registered/Invoiced.</li>
+            <li>Then start the {longYm(calendarMonth)} list: {cur}'s remaining SWAP / D2D / FDP cars become <b>CF-</b>, and the {nxt} FDP joins as N month.</li>
+          </ol>
+          {canTag ? <StockRolloverButton label={longYm(calendarMonth)} /> : <span className="dt-sub">An Owner or Manager starts the new month.</span>}
+        </div>
+      ) : null}
 
       <nav className="stock-tabs" aria-label="FDP month">
         <Link href={href('n')} className={tab === 'n' ? 'on' : ''} aria-current={tab === 'n' ? 'page' : undefined}>
@@ -190,28 +204,72 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
         </>
       )}
 
-      {tab === 'n' && swaps.length ? (
-        <details className="sit-list">
-          <summary><b>Toyota swap in / swap out — {cur}</b> <span className="dt-sub">{swaps.filter(s => s.type === 'SWAP_IN').length} in · {swaps.filter(s => s.type === 'SWAP_OUT').length} out (from FDPDetails)</span></summary>
-          <table className="tbl">
-            <thead><tr><th>Type</th><th>Seq #</th><th>Model</th><th>Model Code</th><th>Colour</th><th>Chassis</th><th>RCO</th><th>Remarks</th></tr></thead>
-            <tbody>
-              {swaps.map(s => (
-                <tr key={`${s.type}:${s.seq}:${s.plan}`}>
-                  <td data-label="Type"><span className="pill">{s.type === 'SWAP_IN' ? 'Swap in' : 'Swap out'}</span></td>
-                  <td data-label="Seq #">{s.seq ?? '—'}</td>
-                  <td data-label="Model"><b>{s.group}</b></td>
-                  <td data-label="Model Code">{s.model_code ?? '—'}</td>
-                  <td data-label="Colour">{s.colour ?? '—'}</td>
-                  <td data-label="Chassis">{s.chassis ?? '—'}</td>
-                  <td data-label="RCO">{s.rco_no ?? '—'}</td>
-                  <td data-label="Remarks">{s.remarks ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      ) : null}
+      {tab === 'n' ? (<>
+        <p className="acct">
+          <b>Stock accounted — {cur}:</b> your sheet {acc.sheetRows} cars = {acc.inList} in the list + {acc.manual} only in your sheet + {acc.out} Swap/D2D out + {acc.sold} Registered/Invoiced
+          {acc.notInSheet ? <> · <span className="warn-txt">{acc.notInSheet} new car{acc.notInSheet === 1 ? '' : 's'} not in your sheet yet (Type “Not set”)</span></> : null}
+        </p>
+
+        <h2 className="stock-h">Swap/D2D in // Swap/D2D out — {cur}</h2>
+        <div className="ledger-pair">
+          <div>
+            <p className="rowlabel">In · {swapIn.length}</p>
+            {swapIn.length ? (
+              <table className="tbl ledger-tbl">
+                <thead><tr><th>Type</th><th>From</th><th>Seq #</th><th>Model Code</th><th>Colour</th><th>Chassis</th></tr></thead>
+                <tbody>{swapIn.map(c => (
+                  <tr key={c.car_key}>
+                    <td data-label="Type"><span className="pill pending">{c.plan_type ?? 'Swap in'}</span></td>
+                    <td data-label="From" title={c.from_name ?? ''}>{c.from_code ?? '—'}</td>
+                    <td data-label="Seq #">{c.seq ?? '—'}</td>
+                    <td data-label="Model Code">{c.model_code ?? '—'}</td>
+                    <td data-label="Colour">{c.colour ?? '—'}</td>
+                    <td data-label="Chassis">{c.chassis ?? <span className="muted">Not assigned yet</span>}</td>
+                  </tr>))}</tbody>
+              </table>
+            ) : <p className="dt-none">No Swap/D2D in this month.</p>}
+          </div>
+          <div>
+            <p className="rowlabel">Out · {swapOut.length}</p>
+            {swapOut.length ? (
+              <table className="tbl ledger-tbl">
+                <thead><tr><th>Type</th><th>To</th><th>Seq #</th><th>Model Code</th><th>Colour</th><th>Source</th><th>Note</th></tr></thead>
+                <tbody>{swapOut.map(o => (
+                  <tr key={o.key}>
+                    <td data-label="Type"><span className="pill rejected">{o.kind}</span></td>
+                    <td data-label="To">{o.to_code ?? '—'}{o.to_name ? <span className="dt-sub">{o.to_name}</span> : null}</td>
+                    <td data-label="Seq #">{o.seq ?? '—'}</td>
+                    <td data-label="Model Code">{o.model_code ?? '—'}</td>
+                    <td data-label="Colour">{o.colour ?? '—'}</td>
+                    <td data-label="Source">{o.source}</td>
+                    <td data-label="Note">{o.note ?? '—'}</td>
+                  </tr>))}</tbody>
+              </table>
+            ) : <p className="dt-none">No Swap/D2D out this month.</p>}
+          </div>
+        </div>
+
+        <h2 className="stock-h">Registered/Invoiced — {cur} · {sold.length}</h2>
+        {sold.length ? (
+          <div className="tbl-scroll short">
+            <table className="tbl stock-tbl">
+              <thead><tr><th>Type</th><th>From</th><th>Model</th><th>Model Code</th><th>Chassis</th><th>Customer Name</th><th>SA</th><th>Registered</th><th>Invoiced</th></tr></thead>
+              <tbody>{sold.map(x => (
+                <tr key={x.chassis}>
+                  <td data-label="Type">{x.plan_type ? <span className={`pill ${planPill(x.plan_type)}`}>{x.plan_type}</span> : <span className="muted">—</span>}</td>
+                  <td data-label="From">{x.from_code ?? '—'}</td>
+                  <td data-label="Model"><b>{x.group}</b></td>
+                  <td data-label="Model Code">{x.model_code ?? '—'}</td>
+                  <td data-label="Chassis">{x.chassis}</td>
+                  <td data-label="Customer Name">{x.customer ?? <span className="muted">—</span>}</td>
+                  <td data-label="SA">{short(x.advisor_name)}</td>
+                  <td data-label="Registered">{dmy(x.reg_date)}</td>
+                  <td data-label="Invoiced">{dmy(x.invoice_date)}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        ) : <p className="dt-none">Nothing registered or invoiced yet this month.</p>}
+      </>) : null}
     </>
   )
 }

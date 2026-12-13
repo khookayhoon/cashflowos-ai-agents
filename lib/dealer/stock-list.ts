@@ -14,7 +14,7 @@ import { sameAdvisor } from './data'
 
 export type TagKind = 'order' | 'swap_out' | 'd2d_out'
 export type StockTag = { car_key: string; kind: TagKind; rco_no: string | null; outlet: string | null; note: string | null; tagged_by: string | null; tagged_at: string }
-export type CarType = 'STOCK' | 'IN_TRANSIT' | 'FDP'
+export type CarType = 'STOCK' | 'IN_TRANSIT' | 'FDP' | 'SWAP_IN' | 'MANUAL' // SWAP_IN = Toyota swap-in without chassis yet; MANUAL = only in the owner's sheet (e.g. D2D)
 
 export type StockCar = {
   car_key: string
@@ -33,7 +33,7 @@ export type StockCar = {
   export_rco: string | null      // booking shown by Toyota's export
   tag: StockTag | null           // KKH OS tag (booking or transfer out)
   rco: string | null             // booking in effect (export first, else KKH tag)
-  rco_source: 'toyota' | 'kkh' | null
+  rco_source: 'toyota' | 'kkh' | 'sheet' | null
   customer: string | null        // null when hidden from this user
   sa: string | null              // advisor full name
   warning: string | null
@@ -53,7 +53,7 @@ const up = (s: string | null | undefined) => (s ?? '').trim().toUpperCase()
 export const cleanColour = (s: string | null | undefined) => up(s).replace(/^="?|"$/g, '').replace(/"/g, '') || null
 const ym = (d: string | null | undefined) => (d ? d.slice(0, 7) : null)
 const keyOf = (month: string | null, seq: string | null, fallback: string) => (month && seq ? `${month}:${String(seq).trim()}` : fallback)
-const TYPE_ORDER: Record<CarType, number> = { STOCK: 0, IN_TRANSIT: 1, FDP: 2 }
+const TYPE_ORDER: Record<CarType, number> = { STOCK: 0, IN_TRANSIT: 1, FDP: 2, SWAP_IN: 3, MANUAL: 4 }
 
 async function all<T>(build: (a: number, b: number) => any): Promise<T[]> {
   const out: T[] = []
@@ -78,21 +78,35 @@ export type ToyotaSwap = { type: 'SWAP_IN' | 'SWAP_OUT'; seq: string | null; mod
 /** Our own outlet code (bookings are 331R…) — never a transfer-out destination. */
 export const OWN_OUTLET = '331'
 
+export type OutCar = { key: string; kind: 'Swap out' | 'D2D out'; seq: string | null; chassis: string | null; model_code: string | null; group: ModelGroup | 'Unknown'; colour: string | null; to_code: string | null; to_name: string | null; source: 'Toyota' | 'Your sheet' | 'KKH OS'; note: string | null }
+export type SoldCar = { chassis: string; model_code: string | null; group: ModelGroup | 'Unknown'; customer: string | null; advisor_name: string | null; reg_date: string | null; invoice_date: string | null; plan_type: string | null; from_code: string | null }
+export type Accounting = { sheetRows: number; inList: number; manual: number; out: number; sold: number; notInSheet: number }
+
+/** Months as 'YYYY-MM'. */
+export const nextYm = (m: string) => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}` }
+
 export async function getStockList(user: SessionUser): Promise<{
   cars: StockCar[]; nextCars: StockCar[]; swaps: ToyotaSwap[]; openBookings: OpenBooking[]; outlets: Outlet[]; allOutlets: Outlet[]; month: string; nextMonth: string
+  calendarMonth: string; needsRollover: boolean; swapIn: StockCar[]; swapOut: OutCar[]; sold: SoldCar[]; accounting: Accounting
 }> {
-  const month = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)
-  const [y, mo] = month.split('-').map(Number)
-  const nextMonth = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`
-  const [map, stock, alloc, tags, openOrders, outletRows, planRows, carPlans] = await Promise.all([
+  // "N month" = the stock month the owner last started (Stock tab › Start <month> list).
+  // Until they start the new calendar month, the list stays on the old month and a reminder shows.
+  const calendarMonth = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)
+  const { data: setting } = await supabase.from('app_settings').select('value').eq('key', 'stock_month').maybeSingle()
+  const saved = /^\d{4}-\d{2}$/.test(setting?.value ?? '') ? setting!.value as string : null
+  const month = saved && saved <= calendarMonth ? saved : calendarMonth
+  const needsRollover = calendarMonth > month
+  const nextMonth = nextYm(month)
+  const [map, stock, alloc, tags, openOrders, outletRows, planRows, carPlans, salesRows] = await Promise.all([
     getModelGroupMap(),
     all<any>((a, b) => supabase.from('dealer_stock').select('stock_key,stock_type,fdp_month,fdp_seq,ap_date,di_date,outlet_receipt_date,model_code,chassis_no,ext_colour,opt_accy,model_year,rco_no').eq('active', true).order('stock_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_allocations').select('alloc_key,fdp_type,fdp_seq,allocation_plan_date,di_date,model_code,chassis_no,colour,opt_accy,rco_no,remarks').eq('active', true).order('alloc_key').range(a, b)),
     all<StockTag>((a, b) => supabase.from('stock_tags').select('car_key,kind,rco_no,outlet,note,tagged_by,tagged_at').order('car_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_orders').select('rco_no,rco_date,model_code,ext_colour,opt_accy,customer_name,advisor_name,matched_chassis').eq('active', true).order('rco_no').range(a, b)),
     all<Outlet>((a, b) => supabase.from('outlets').select('outlet_code,outlet_name').order('outlet_code').range(a, b)),
-    all<any>((a, b) => supabase.from('fdp_plan').select('plan_key,tab,in_type,month_label,from_code,seq,chassis_no').order('plan_key').range(a, b)),
+    all<any>((a, b) => supabase.from('fdp_plan').select('*').order('plan_key').range(a, b)),
     all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month').order('car_key').range(a, b)),
+    all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,model_code,customer_name,advisor_name,reg_date,invoice_date').gte('invoice_date', `${Number(month.slice(0, 4)) - 1}-01-01`).order('chassis_no').range(a, b)),
   ])
   const outletName = new Map(outletRows.map(o => [up(o.outlet_code), o.outlet_name]))
   const outlets = outletRows.filter(o => up(o.outlet_code) !== OWN_OUTLET)
@@ -124,6 +138,14 @@ export async function getStockList(user: SessionUser): Promise<{
       if (seen.has(key)) continue
       seen.add(key)
       cars.push(base(key, 'FDP', fdpMonth, { ...a, model_year: null, ap_date: null, outlet_receipt_date: null }, a.colour))
+    }
+    for (const a of alloc) {
+      if (up(a.fdp_type) !== 'SWAP_IN' || ym(a.allocation_plan_date) !== fdpMonth) continue
+      if (a.chassis_no && stock.some(s => up(s.chassis_no) === up(a.chassis_no))) continue
+      const key = keyOf(fdpMonth, a.fdp_seq, `AL:${a.alloc_key}`)
+      if (seen.has(key)) continue
+      seen.add(key)
+      cars.push(base(key, 'SWAP_IN', fdpMonth, { ...a, model_year: null, ap_date: null, outlet_receipt_date: null }, a.colour))
     }
     return cars
   }
@@ -166,6 +188,7 @@ export async function getStockList(user: SessionUser): Promise<{
         }
         continue
       }
+      matchedPlan.add(p.plan_key)
       c.plan_source = 'sheet'
       c.plan_type = p.in_type ?? null
       c.plan_month = toYm(p.month_label, ref)
@@ -173,8 +196,46 @@ export async function getStockList(user: SessionUser): Promise<{
     }
   }
   const kkhPlan = new Map(carPlans.map(r => [r.car_key, r]))
+  const matchedPlan = new Set<string>()
   apply(cars, nIdx, n1Idx, month)
   apply(nextCars, n1Idx, nIdx, nextMonth)
+
+  // Every row of the owner's sheet must be accounted for: in the list, out (swap/D2D), sold, or
+  // a manual car that no Toyota report shows (D2D bought on credit) — those join the list.
+  const soldChassis = new Set(salesRows.map(s => up(s.chassis_no)))
+  const toyotaOutSeq = new Map(alloc.filter(a => up(a.fdp_type) === 'SWAP_OUT').map(a => [String(a.fdp_seq).trim(), a]))
+  const outCode = (loc: string | null) => { const c = up(loc).split(/[\/\\\s]/)[0]; return c && c !== OWN_OUTLET && c !== 'IQH' ? c : null }
+  const sheetOut: OutCar[] = []
+  const acc: Accounting = { sheetRows: 0, inList: 0, manual: 0, out: 0, sold: 0, notInSheet: 0 }
+  const addManual = (rows: any[], list: StockCar[], ref: string, countIt: boolean) => {
+    for (const p of rows) {
+      if (countIt) acc.sheetRows++
+      if (matchedPlan.has(p.plan_key)) { if (countIt) acc.inList++; continue }
+      if (p.chassis_no && soldChassis.has(up(p.chassis_no))) { if (countIt) acc.sold++; continue }
+      const to = /^(swap|d2d)/i.test(p.status ?? '') ? outCode(p.location) : null
+      if (to || (p.seq && toyotaOutSeq.has(String(p.seq).trim()))) {
+        if (countIt) acc.out++
+        if (to) sheetOut.push({ key: `S:${p.plan_key}`, kind: /d2d/i.test(p.status ?? '') ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no, model_code: p.model_code, group: groupOf(map, p.model_code), colour: p.colour, to_code: to, to_name: outletName.get(to) ?? null, source: 'Your sheet', note: p.status })
+        continue
+      }
+      if (countIt) acc.manual++
+      const m = toYm(p.month_label, ref) ?? ref
+      const c = base(keyOf(m, p.seq, `SHEET:${p.plan_key}`), 'MANUAL', m, { model_code: p.model_code, opt_accy: p.accy && p.accy !== '0' ? p.accy : null, fdp_seq: p.seq, chassis_no: p.chassis_no, model_year: p.model_year ? Number(p.model_year) || null : null, di_date: null }, p.colour)
+      c.plan_source = 'sheet'; c.plan_type = p.in_type ?? null; c.plan_month = m
+      if (p.from_code) { c.from_code = up(p.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
+      if (p.rco_no) { c.rco = up(p.rco_no); c.rco_source = 'sheet'; c.customer = p.customer; c.sa = p.sa_name }
+      c.warning = 'Only in your FDP N sheet — not in any Toyota report yet'
+      list.push(c)
+    }
+  }
+  addManual(planRows.filter(r => !isN1(r.tab)), cars, month, true)
+  addManual(planRows.filter(r => isN1(r.tab)), nextCars, nextMonth, false)
+  acc.notInSheet = cars.filter(c => !c.plan_source).length
+
+  // Carry forward: anything from an earlier month still in stock shows as CF-<type>.
+  for (const [list, ref] of [[cars, month], [nextCars, nextMonth]] as const) {
+    for (const c of list) if (c.plan_type && c.plan_month && c.plan_month < ref && !/^CF-/i.test(c.plan_type)) c.plan_type = `CF-${c.plan_type}`
+  }
 
   // Tags, bookings in effect, warnings
   const openByRco = new Map(openOrders.map(o => [up(o.rco_no), o]))
@@ -191,6 +252,8 @@ export async function getStockList(user: SessionUser): Promise<{
       c.rco = up(tag.rco_no)
       c.rco_source = 'kkh'
       if (!openByRco.has(c.rco)) c.warning = `Booking ${tag.rco_no} is no longer open (invoiced or cancelled) — remove the tag`
+    } else if (c.rco_source === 'sheet') {
+      // booking + customer from the owner's sheet (manual car)
     } else if (tag && tag.kind !== 'order') {
       c.outlet_code = tag.outlet ? up(tag.outlet) : null
       c.outlet_name = (c.outlet_code && outletName.get(c.outlet_code)) || null
@@ -206,6 +269,7 @@ export async function getStockList(user: SessionUser): Promise<{
   const seeAll = can.seeAllDealerData(user.role)
   for (const c of everything) {
     if (!c.rco) continue
+    if (c.rco_source === 'sheet' && !openByRco.has(c.rco) && !closed.has(c.rco)) { if (!seeAll) c.customer = null; continue }
     const o = openByRco.get(c.rco) ?? closed.get(c.rco)
     if (!o) continue
     c.sa = o.advisor_name ?? null
@@ -231,5 +295,27 @@ export async function getStockList(user: SessionUser): Promise<{
     .map(o => ({ rco_no: up(o.rco_no), rco_date: o.rco_date, model_code: o.model_code, colour: cleanColour(o.ext_colour), opt_accy: o.opt_accy ? up(o.opt_accy) : null, customer_name: o.customer_name, advisor_name: o.advisor_name }))
     .sort((a, b) => (a.rco_date ?? '').localeCompare(b.rco_date ?? ''))
 
-  return { cars, nextCars, swaps, openBookings, outlets, allOutlets: outletRows, month, nextMonth }
+  // Ledger for the month: Swap/D2D in, Swap/D2D out, Registered/Invoiced.
+  const swapIn = cars.filter(c => /^(SWAP|D2D)$/i.test(c.plan_type ?? '') || (c.type === 'SWAP_IN' && !c.plan_type))
+  const outKeys = new Set<string>()
+  const swapOut: OutCar[] = []
+  const pushOut = (o: OutCar) => { const k = o.seq ? `seq:${String(o.seq).trim()}` : `ch:${o.chassis}`; if (outKeys.has(k)) return; outKeys.add(k); swapOut.push(o) }
+  for (const o of sheetOut) pushOut(o)
+  for (const a of alloc) {
+    if (up(a.fdp_type) !== 'SWAP_OUT' || ym(a.allocation_plan_date) !== month) continue
+    const to = String(a.remarks ?? '').match(/swapped\s+with\s+([A-Z0-9]+)/i)?.[1]?.toUpperCase() ?? null
+    pushOut({ key: `T:${a.alloc_key}`, kind: 'Swap out', seq: a.fdp_seq, chassis: a.chassis_no ? up(a.chassis_no) : null, model_code: a.model_code, group: groupOf(map, a.model_code), colour: cleanColour(a.colour), to_code: to, to_name: to ? outletName.get(to) ?? null : null, source: 'Toyota', note: a.remarks })
+  }
+  for (const c of cars) if (c.tag && c.tag.kind !== 'order' && !c.export_rco) {
+    pushOut({ key: `K:${c.car_key}`, kind: c.tag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: c.seq, chassis: c.chassis, model_code: c.model_code, group: c.group, colour: c.colour, to_code: c.outlet_code, to_name: c.outlet_name, source: 'KKH OS', note: c.tag.note })
+  }
+  swapOut.sort((a, b) => up(a.model_code).localeCompare(up(b.model_code)))
+  const planByCh = new Map(planRows.filter(p => p.chassis_no).map(p => [up(p.chassis_no), p]))
+  const inMonth = (d: string | null) => !!d && d.slice(0, 7) === month
+  const sold: SoldCar[] = salesRows.filter(s => inMonth(s.reg_date) || inMonth(s.invoice_date)).map(s => {
+    const p = planByCh.get(up(s.chassis_no))
+    return { chassis: up(s.chassis_no), model_code: s.model_code, group: groupOf(map, s.model_code), customer: seeAll || sameAdvisor(s.advisor_name, user.advisor_name) ? s.customer_name : null, advisor_name: s.advisor_name, reg_date: s.reg_date, invoice_date: s.invoice_date, plan_type: p?.in_type ?? null, from_code: p?.from_code ? up(p.from_code) : null }
+  }).sort((a, b) => (a.reg_date ?? a.invoice_date ?? '').localeCompare(b.reg_date ?? b.invoice_date ?? ''))
+
+  return { cars, nextCars, swaps, openBookings, outlets, allOutlets: outletRows, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }
 }

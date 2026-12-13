@@ -73,6 +73,19 @@ export async function clearCarPlan(carKey: string): Promise<TagResult> {
   return { ok: true, message: 'Cleared.' }
 }
 
+// Month rollover: after the owner has updated all stock, start the new month's list.
+// Last month's remaining cars then show as CF-…, and last month's N+1 FDP becomes this month's N.
+export async function startStockMonth(): Promise<TagResult> {
+  const user = await requireUser([...TAGGERS])
+  const { month, calendarMonth, needsRollover } = await getStockList(user)
+  if (!needsRollover) return { ok: false, message: `The ${month} list is already current.` }
+  const { error } = await supabase.from('app_settings').upsert({ key: 'stock_month', value: calendarMonth, updated_by: user.email, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+  if (error) return { ok: false, message: `Could not start the new month: ${error.message}` }
+  await logActivity(user, 'stock_month_start', { from: month, to: calendarMonth })
+  revalidatePath('/stock')
+  return { ok: true, message: `Started the ${calendarMonth} list.` }
+}
+
 export async function untagCar(carKey: string): Promise<TagResult> {
   const user = await requireUser([...TAGGERS])
   const key = clean(carKey, 120)

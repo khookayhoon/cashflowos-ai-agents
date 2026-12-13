@@ -477,3 +477,10 @@ code {
 .stock-tabs a.on { background: var(--card, #fff); color: var(--t-black); border-color: var(--line); border-top: 3px solid var(--t-red); border-bottom: 2px solid var(--card, #fff); }
 .stock-tbl td.plan-missing { background: #fff8d6; }
 .btn.plan-set { background: #fff200; color: var(--t-black); border-color: #e0d400; font-weight: 700; }
+.banner.rollover ol { margin: 6px 0 10px 18px; padding: 0; }
+.banner.rollover li { margin: 2px 0; }
+.acct { margin: 12px 0 0; font-size: 13px; padding: 8px 12px; background: var(--paper-2, #f5f5f5); border-left: 4px solid var(--t-black); }
+.ledger-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ledger-tbl td, .ledger-tbl th { font-size: 12.5px; white-space: nowrap; }
+.tbl-scroll.short { max-height: 60vh; }
+@media (max-width: 1100px) { .ledger-pair { grid-template-columns: 1fr; } }

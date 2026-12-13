@@ -47,7 +47,9 @@ const yesNo = (v: unknown) => /^(y|yes|true|1)$/i.test(String(v ?? '').trim())
 
 // The owner's "FDP N" working sheet: every tab whose name starts with "FDP N" (FDP N, FDP N+1…).
 // Header row has In | Month | Code | Outlet | … | Seq# | … | Chassis. One row per car.
-export type FdpPlanRow = { plan_key: string; tab: string; in_type: string | null; month_label: string | null; from_code: string | null; from_outlet: string | null; seq: string | null; chassis_no: string | null }
+export type FdpPlanRow = { plan_key: string; tab: string; in_type: string | null; month_label: string | null; from_code: string | null; from_outlet: string | null; seq: string | null; chassis_no: string | null
+  model_code: string | null; colour: string | null; accy: string | null; status: string | null; location: string | null
+  rco_no: string | null; customer: string | null; sa_name: string | null; di: string | null; model_year: string | null }
 export function parseFdpPlan(buf: Buffer | Uint8Array): FdpPlanRow[] {
   const wb = XLSX.read(buf, { type: 'buffer', raw: true })
   const out: FdpPlanRow[] = []
@@ -58,6 +60,8 @@ export function parseFdpPlan(buf: Buffer | Uint8Array): FdpPlanRow[] {
     const header = (all[h] ?? []).map(c => String(c ?? '').trim().toLowerCase())
     const ix = (col: string) => header.indexOf(col)
     const [iIn, iMonth, iCode, iOutlet, iSeq, iCh] = [ix('in'), ix('month'), ix('code'), ix('outlet'), ix('seq#'), ix('chassis')]
+    const [iModel, iCol, iAccy, iStatus, iLoc, iRco, iCust, iSa, iDi, iYear] = [ix('model code'), ix('col'), ix('accy'), ix('status'), ix('location'), ix('rco#'), ix('customer'), ix('sa name'), ix('di'), ix('year')]
+    const cell = (r: unknown[], i: number) => { const v = str(pick(r ?? [], i)); return v && v !== '-' ? v : null }
     for (const r of all.slice(h + 1)) {
       const seq = str(pick(r ?? [], iSeq)), ch = str(pick(r ?? [], iCh))?.toUpperCase() ?? null
       if (!seq && !ch) continue
@@ -66,6 +70,9 @@ export function parseFdpPlan(buf: Buffer | Uint8Array): FdpPlanRow[] {
         in_type: str(pick(r ?? [], iIn))?.toUpperCase() ?? null, month_label: str(pick(r ?? [], iMonth)),
         from_code: str(pick(r ?? [], iCode))?.toUpperCase() ?? null, from_outlet: str(pick(r ?? [], iOutlet)),
         seq, chassis_no: ch,
+        model_code: cell(r, iModel)?.toUpperCase() ?? null, colour: cell(r, iCol), accy: cell(r, iAccy), status: cell(r, iStatus),
+        location: cell(r, iLoc), rco_no: cell(r, iRco)?.toUpperCase() ?? null, customer: cell(r, iCust), sa_name: cell(r, iSa),
+        di: cell(r, iDi), model_year: cell(r, iYear),
       })
     }
   }
