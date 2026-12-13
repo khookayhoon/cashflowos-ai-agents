@@ -17,6 +17,8 @@ import { ProofLinks } from '@/app/_components/ProofReview'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import OrderInputCell from '@/app/_components/OrderInputCell'
 import { getStockList } from '@/lib/dealer/stock-list'
+import { saCommitments } from '@/lib/sa'
+import SaPerfChart, { type SaPerf } from '@/app/_components/SaPerfChart'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +49,12 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       return null
     }),
   ])
+  const commits = isAdvisor
+    ? null
+    : await saCommitments().catch(e => {
+        console.warn('[KKH] Orders: could not read SA commitments:', e?.message)
+        return null
+      })
 
   // RCO# → the car carrying it in the Stock tab (prefer one that already has a chassis).
   type Car = { chassis: string | null; seq: string | null; ap: string | null }
@@ -72,6 +80,27 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const isMtd = (o: OrderRow) => !!o.rco_date && o.rco_date >= monthStart
   const mtd = rows.filter(isMtd)
   const outstanding = rows.filter(o => !isMtd(o))
+
+  // Owner view: one list, newest booking first.
+  const byDate = [...rows].sort((a, b) => (b.rco_date ?? '').localeCompare(a.rco_date ?? '') || b.rco_no.localeCompare(a.rco_no))
+
+  // SA performance this month: bookings taken MTD (follows the model filter, adds up to the MTD card)
+  // vs their order commitment, plus sales (invoiced) MTD vs sales commitment — from Targets & Commitments › SA.
+  const perf = new Map<string, SaPerf>()
+  const perfOf = (sa: string) => {
+    let p = perf.get(sa)
+    if (!p) perf.set(sa, (p = { sa, orders: 0, orderCommit: null, sales: null, salesCommit: null, open: 0 }))
+    return p
+  }
+  for (const r of commits?.rows ?? []) {
+    const p = perfOf(r.short)
+    p.orderCommit = r.orderCommitMtd
+    p.sales = r.salesMtd
+    p.salesCommit = r.commitMtd
+  }
+  for (const o of mtd) perfOf(adv.short(o.advisor_name)).orders++
+  for (const o of rows) perfOf(adv.short(o.advisor_name)).open++
+  const saPerf = [...perf.values()].sort((a, b) => b.orders - a.orders || (b.sales ?? 0) - (a.sales ?? 0) || a.sa.localeCompare(b.sa))
 
   const matched = rows.filter(o => (isAdvisor ? !!o.matched_chassis : !!carOf(o))).length
   const aged = rows.filter(o => (o.aging ?? 0) > AGED).length
@@ -186,6 +215,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       <h1 className="ph">Orders 📋</h1>
       <p className="cap">Open bookings — <b>MTD</b> (booked this month) and <b>Outstanding</b> (booked before this month, not yet invoiced).</p>
 
+
       {unlinked ? <div className="banner info">Your account isn’t linked to an advisor name yet — ask the Owner/Manager (Team &amp; Access).</div> : null}
 
       <ModelPills path="/orders" counts={counts} active={model} />
@@ -197,16 +227,23 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         <Stat label={`Aged > ${AGED} days`} value={aged} yes={aged > 0} />
       </div>
 
+      {!isAdvisor && saPerf.length ? <SaPerfChart rows={saPerf} month={monthName} model={model} /> : null}
+
       {all.length === 0 ? (
         <div className="empty">
           {unlinked ? 'Once your account is linked to your advisor name, your bookings will show here.' : 'No open bookings yet — they’ll appear here after the first sync from Drive.'}
         </div>
-      ) : (
+      ) : isAdvisor ? (
         <>
           <p className="rowlabel">MTD — booked in {monthName} ({mtd.length})</p>
           {mtd.length ? render(mtd) : <div className="empty">No bookings this month{model ? ` for ${model}` : ''} yet.</div>}
           <p className="rowlabel" style={{ marginTop: 28 }}>Outstanding — booked before {monthName} ({outstanding.length})</p>
           {outstanding.length ? render(outstanding) : <div className="empty">No outstanding bookings{model ? ` for ${model}` : ''}.</div>}
+        </>
+      ) : (
+        <>
+          <p className="rowlabel" style={{ marginTop: 28 }}>All open bookings — newest first ({byDate.length})</p>
+          {byDate.length ? render(byDate) : <div className="empty">No open bookings{model ? ` for ${model}` : ''}.</div>}
         </>
       )}
     </>

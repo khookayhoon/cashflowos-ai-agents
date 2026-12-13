@@ -494,3 +494,36 @@ code {
 .pill.ost-pending { background: #fff4e0; color: #8a5a00; }
 .pill.ost-tagged { background: #e6f0ff; color: #1d4ed8; }
 .pill.ost-registered { background: #e7f6ec; color: #166534; }
+.sa-perf-tbl { margin-bottom: 8px; }
+.sa-perf-tbl td, .sa-perf-tbl th { white-space: nowrap; font-size: 13px; }
+.sa-perf-tbl tr.sa-perf-total td { background: var(--bg, #fafafa); border-top: 2px solid var(--line); }
+
+/* Orders tab › SA performance chart (horizontal grouped bars; one axis = cars) */
+.sap { --series-1: #2a78d6; --series-2: #eb6834; --sap-surface: var(--card, #fff);
+  background: var(--sap-surface); border: 1px solid var(--line); border-radius: var(--r-13, 13px); padding: 14px 16px 10px; margin: 6px 0 4px; }
+.sap-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+.sap-legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-soft); }
+.sap-legend b { color: var(--ink); margin-left: 3px; }
+.sap-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.sap-key.s1 { background: var(--series-1); }
+.sap-key.s2 { background: var(--series-2); }
+.sap-key.tick { width: 2px; height: 12px; border-radius: 1px; background: var(--ink); }
+.sap-note { margin: 4px 0 0; }
+.sap-chart { margin-top: 10px; }
+.sap-row { display: grid; grid-template-columns: 76px 1fr 64px; align-items: center; gap: 10px; padding: 5px 4px; border-radius: 8px; outline: none; }
+.sap-row:hover, .sap-row:focus-visible { background: rgba(16,16,16,.04); }
+.sap-name { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sap-bars { display: grid; gap: 2px; padding-right: 56px; }                    /* 2px surface gap between the pair */
+.sap-track { position: relative; display: flex; align-items: center; height: 11px; background: linear-gradient(to right, var(--line) 1px, transparent 1px) no-repeat; }
+.sap-bar { display: block; height: 10px; min-width: 0; border-radius: 0 4px 4px 0; }  /* square at baseline, 4px data-end */
+.sap-bar.s1 { background: var(--series-1); }
+.sap-bar.s2 { background: var(--series-2); }
+.sap-val { font-size: 11px; line-height: 1; color: var(--ink-soft); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sap-val em { font-style: normal; font-size: 11px; }
+.sap-tick { position: absolute; top: -2px; width: 2px; height: 14px; margin-left: -1px; background: var(--ink); border-radius: 1px; box-shadow: 0 0 0 1px var(--sap-surface); }
+.sap-open { font-size: 12px; color: var(--ink-faint); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sap-table { margin-top: 8px; font-size: 13px; }
+.sap-table summary { cursor: pointer; color: var(--ink-soft); font-size: 12px; }
+.sap-table .tbl { margin-top: 8px; }
+@media (max-width: 640px) { .sap-row { grid-template-columns: 60px 1fr 52px; gap: 8px; } }
+@media (forced-colors: active) { .sap-bar, .sap-key { forced-color-adjust: none; border: 1px solid CanvasText; } }
