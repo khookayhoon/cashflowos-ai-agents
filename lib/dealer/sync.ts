@@ -17,9 +17,12 @@ export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): P
     const cur = newest.get(k)
     if (!cur || f.modifiedTime > cur.modifiedTime) newest.set(k, f)
   }
+  // FDPDetails: Toyota sends one per month, so also take the 3 newest (this + next month).
+  const fdp = wanted.filter(f => kindOf(f.name) === 'fdp_details').sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)).slice(0, 3)
+  const chosen = [...[...newest.entries()].filter(([k]) => k !== 'fdp_details').map(([, f]) => f), ...fdp]
   // Download all files at the same time (much faster than one by one).
   const files: SyncFile[] = await Promise.all(
-    [...newest.values()].map(async f => ({ name: f.name, data: await downloadFile(f), modifiedTime: f.modifiedTime })),
+    chosen.map(async f => ({ name: f.name, data: await downloadFile(f), modifiedTime: f.modifiedTime })),
   )
   if (files.length === 0) throw new Error('No dealer export files found in the Drive folder.')
   return runDealerSync(supabase, files, { trigger, by })

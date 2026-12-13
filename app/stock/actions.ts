@@ -16,8 +16,8 @@ export async function tagCar(input: { carKey: string; kind: TagKind; rcoNo?: str
   const user = await requireUser([...TAGGERS])
   const kind = input?.kind
   if (!['order', 'swap_out', 'd2d_out'].includes(kind)) return { ok: false, message: 'Choose a booking or a transfer type.' }
-  const { cars, openBookings } = await getStockList(user)
-  const car = cars.find(c => c.car_key === input.carKey)
+  const { cars, nextCars, openBookings, outlets } = await getStockList(user)
+  const car = [...cars, ...nextCars].find(c => c.car_key === input.carKey)
   if (!car) return { ok: false, message: 'That car is no longer in the stock list — refresh the page.' }
   if (car.export_rco) return { ok: false, message: `Toyota already shows booking ${car.export_rco} on this car.` }
   if (car.tag) return { ok: false, message: 'This car is already tagged — remove that tag first.' }
@@ -30,9 +30,9 @@ export async function tagCar(input: { carKey: string; kind: TagKind; rcoNo?: str
     if (!matches(car, b)) return { ok: false, message: 'Model code, colour or optional accessories don’t match this car.' }
     row.rco_no = rco
   } else {
-    const outlet = clean(input.outlet, 80)
-    if (!outlet) return { ok: false, message: 'Type the outlet the car is going to.' }
-    row.outlet = outlet
+    const code = clean(input.outlet, 20).toUpperCase()
+    if (!outlets.some(o => o.outlet_code.toUpperCase() === code)) return { ok: false, message: 'Choose an outlet code from the list (Master Reference › Outlets).' }
+    row.outlet = code
   }
   const { error } = await supabase.from('stock_tags').insert(row)
   if (error) return { ok: false, message: error.code === '23505' ? 'That booking or car was just tagged by someone else — refresh.' : `Could not save: ${error.message}` }

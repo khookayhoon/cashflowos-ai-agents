@@ -9,9 +9,10 @@ import type { TagKind } from '@/lib/dealer/stock-list'
 
 export type BookingOption = { rco_no: string; label: string }
 
-export default function StockTagCell({ carKey, options, current }: {
+export default function StockTagCell({ carKey, options, outlets, current }: {
   carKey: string
   options: BookingOption[]
+  outlets: { code: string; name: string | null }[]
   current: { kind: TagKind; rco_no: string | null; outlet: string | null; note: string | null } | null
 }) {
   const router = useRouter()
@@ -20,7 +21,7 @@ export default function StockTagCell({ carKey, options, current }: {
   const [mode, setMode] = useState<'order' | 'out'>(options.length ? 'order' : 'out')
   const [rco, setRco] = useState(options[0]?.rco_no ?? '')
   const [outKind, setOutKind] = useState<'swap_out' | 'd2d_out'>('swap_out')
-  const [outlet, setOutlet] = useState('')
+  const [outlet, setOutlet] = useState(outlets[0]?.code ?? '')
   const [note, setNote] = useState('')
   const [msg, setMsg] = useState<TagResult | null>(null)
 
@@ -37,7 +38,7 @@ export default function StockTagCell({ carKey, options, current }: {
       <span className="stag">
         {current.kind === 'order'
           ? <span className="pill pending" title="Tagged in KKH OS">{current.rco_no} · KKH</span>
-          : <span className="pill rejected" title={current.note ?? ''}>{current.kind === 'swap_out' ? 'Swap out' : 'D2D out'} → {current.outlet}</span>}
+          : <span className="pill rejected" title={current.note ?? ''}>{current.outlet} · {current.kind === 'swap_out' ? 'Swap out' : 'D2D out'}</span>}
         {current.note && current.kind === 'order' ? <span className="dt-sub">{current.note}</span> : null}
         <button type="button" className="linkbtn" disabled={pending} onClick={() => run(() => untagCar(carKey))}>{pending ? '…' : 'Remove'}</button>
         {msg && !msg.ok ? <span className="err">{msg.message}</span> : null}
@@ -75,12 +76,16 @@ export default function StockTagCell({ carKey, options, current }: {
             <option value="swap_out">Swap out</option>
             <option value="d2d_out">D2D out</option>
           </select>
-          <input aria-label="Outlet" placeholder="To outlet" value={outlet} onChange={e => setOutlet(e.target.value)} maxLength={80} required />
+          {outlets.length ? (
+            <select aria-label="To outlet" value={outlet} onChange={e => setOutlet(e.target.value)}>
+              {outlets.map(o => <option key={o.code} value={o.code}>{o.code}{o.name ? ` — ${o.name}` : ''}</option>)}
+            </select>
+          ) : <span className="muted">Add outlets in Master Reference › Outlets, then sync.</span>}
         </>
       )}
       <input aria-label="Note" placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} maxLength={200} />
       <div className="stag-btns">
-        <button type="submit" className="btn sm" disabled={pending || (mode === 'order' && !options.length)}>{pending ? 'Saving…' : 'Save'}</button>
+        <button type="submit" className="btn sm" disabled={pending || (mode === 'order' ? !options.length : !outlets.length)}>{pending ? 'Saving…' : 'Save'}</button>
         <button type="button" className="btn sm ghost" onClick={() => setOpen(false)}>Cancel</button>
       </div>
       {msg && !msg.ok ? <span className="err">{msg.message}</span> : null}

@@ -465,3 +465,5 @@ code {
 .btn.sm { padding: 4px 10px; font-size: 12.5px; }
 .err { color: var(--t-red); font-size: 12px; }
 @media (max-width: 760px) { .stock-tbl td, .stock-tbl th { white-space: normal; } }
+.stock-h { margin: 26px 0 8px; font-size: 17px; font-weight: 700; color: var(--t-black); border-left: 4px solid var(--t-red); padding-left: 10px; }
+.stock-tbl td.ffs { background: #fff200; color: var(--t-red); font-weight: 700; }

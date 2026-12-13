@@ -15,7 +15,7 @@ import { detectRefKind, parseMasterReference, parseTargets } from './reference'
 export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?: string }
 export type SyncSummary = {
   files: { name: string; kind: string | null; used: boolean; modifiedTime?: string }[]
-  reference?: { advisors: number; models: number } 
+  reference?: { advisors: number; models: number; outlets?: number } 
   targets?: { sa: number; outlet: number; oap: number; model?: number }
   sales?: number
   orders?: { active: number; closed: number; cancelled?: number }
@@ -190,6 +190,7 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       if (!cur || String(f.modifiedTime ?? f.name) > String(cur.modifiedTime ?? cur.name)) pick.set(kind, f)
     }
     for (const sf of summary.files) sf.used = !!sf.kind && ((pick.get(sf.kind as DealerFileKind) ?? refPick.get(sf.kind))?.name === sf.name)
+    // (FDPDetails: several files may be used — one per allocation month; set below.)
     const ignored = summary.files.filter(f => !f.kind).map(f => f.name)
     if (ignored.length) summary.warnings.push(`Not recognised (skipped): ${ignored.join(', ')}`)
     if (pick.size === 0 && refPick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK or FDPDetails).')
@@ -202,7 +203,11 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       await upsertAll(db, 'model_codes', ref.models.map(m => ({ ...m, synced_at: nowISO() })), 'model_code')
       await removeMissing(db, 'dealer_advisors', 'short_name', ref.advisors.map(a => a.short_name))
       await removeMissing(db, 'model_codes', 'model_code', ref.models.map(m => m.model_code))
-      summary.reference = { advisors: ref.advisors.length, models: ref.models.length }
+      if (ref.hasOutletsTab) {
+        await upsertAll(db, 'outlets', ref.outlets.map(o => ({ ...o, synced_at: nowISO() })), 'outlet_code')
+        await removeMissing(db, 'outlets', 'outlet_code', ref.outlets.map(o => o.outlet_code))
+      }
+      summary.reference = { advisors: ref.advisors.length, models: ref.models.length, outlets: ref.outlets.length }
     }
 
     // ── Targets & Commitments ──
@@ -267,9 +272,22 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     }
 
     // ── Toyota allocation plan ──
-    const fdpFile = pick.get('fdp_details')
-    if (fdpFile) {
-      const alloc = parseFdp(fdpFile.data)
+    // Toyota sends one FDPDetails per month (this month, then next month's when it's ready).
+    // For each allocation month, the newest file that has that month wins — so dropping next
+    // month's file never wipes this month's allocation.
+    const fdpFiles = files.filter(x => detectKind(x.name) === 'fdp_details')
+      .sort((a, b) => String(b.modifiedTime ?? b.name).localeCompare(String(a.modifiedTime ?? a.name)))
+    if (fdpFiles.length) {
+      const byMonth = new Map<string, { file: string; rows: ReturnType<typeof parseFdp> }>()
+      for (const ff of fdpFiles) {
+        const rows = parseFdp(ff.data)
+        const months = new Map<string, typeof rows>()
+        for (const r of rows) { const m = (r.allocation_plan_date ?? '').slice(0, 7) || 'none'; months.set(m, [...(months.get(m) ?? []), r]) }
+        for (const [m, list] of months) if (!byMonth.has(m)) byMonth.set(m, { file: ff.name, rows: list })
+      }
+      const usedFdp = new Set([...byMonth.values()].map(v => v.file))
+      for (const sf of summary.files) if (sf.kind === 'fdp_details') sf.used = usedFdp.has(sf.name)
+      const alloc = [...byMonth.values()].flatMap(v => v.rows)
       await upsertAll(db, 'dealer_allocations', alloc.map(a => ({ ...a, active: true, synced_at: nowISO() })), 'alloc_key')
       summary.allocations = { active: alloc.length, gone: await deactivateMissing(db, 'dealer_allocations', 'alloc_key', alloc.map(a => a.alloc_key)) }
     }

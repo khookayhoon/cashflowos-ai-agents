@@ -22,3 +22,9 @@ create unique index if not exists stock_tags_rco on stock_tags (rco_no) where rc
 alter table stock_tags enable row level security;
 grant all on stock_tags to service_role;
 notify pgrst, 'reload schema';
+
+-- Master Reference › Outlets (for swap out / D2D out).
+create table if not exists outlets (outlet_code text primary key, outlet_name text, note text, synced_at timestamptz not null default now());
+alter table outlets enable row level security;
+grant all on outlets to service_role;
+notify pgrst, 'reload schema';
