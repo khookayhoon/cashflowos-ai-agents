@@ -5,7 +5,7 @@
 //   ② My car-sales pipeline (the same funnel management sees, limited to me)
 //   ③ My to-do today — bookings with no Order Type / LoU / car, bank disbursements waiting on my proof
 //   ④ My follow-ups — my leads + my items (tasks, TSS, SSI & NPS, insurance, activities) due today or overdue
-//   ⑤ Leaderboard — where I rank this month on cars invoiced
+//   ⑤ Sales-units leaderboard (YTD / MTD tabs) — sits between the YTD and MTD scorecard rows
 // Everything is scoped to the advisor: getOrders / getSales already return only their rows.
 import Link from 'next/link'
 import type { SessionUser } from '@/lib/session-core'
@@ -21,6 +21,7 @@ import { TSS_SHARE } from '@/lib/sa-kpi-defs'
 import FunnelBar from './FunnelBar'
 import Stat from './Stat'
 import AddLeadForm from './AddLeadForm'
+import SalesLeaderboard, { type BoardEntry } from './SalesLeaderboard'
 
 // Categories (besides leads) that can carry meta.advisor and a due date.
 const FOLLOW_CATS: Record<string, { label: string; href: string }> = {
@@ -124,9 +125,10 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
     ...otherFollow.map(r => ({ r, kind: FOLLOW_CATS[r.category!].label, href: FOLLOW_CATS[r.category!].href })),
   ].sort((a, b) => (a.r.due_date! < b.r.due_date! ? -1 : 1))
 
-  // ⑤ leaderboard — cars invoiced this month, then bookings
-  const board = [...(sa?.rows ?? [])].sort((a, b) => b.salesMtd - a.salesMtd || b.ordersMtd - a.ordersMtd)
-  const myRank = board.findIndex(r => r.short.toUpperCase() === me.toUpperCase()) + 1
+  // Sales-units leaderboard (YTD / MTD tabs) — every active advisor in the SA commitments list.
+  const board: BoardEntry[] = (sa?.rows ?? []).map(r => ({
+    short: r.short, full: r.full, id: adv.byShort.get(r.short.toUpperCase())?.toyota_id ?? null, ytd: r.salesYtd, mtd: r.salesMtd,
+  }))
 
   return (
     <>
@@ -138,6 +140,7 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
 
       {/* ① Scorecard — YTD, then MTD */}
       <ScoreRow title={`My ${year} year to date (Jan–${MONTHS[month - 1]})`} cards={ytdCards} />
+      {board.length ? <SalesLeaderboard entries={board} me={me} /> : null}
       <ScoreRow title={`My ${MONTHS[month - 1]} month to date`} cards={mtdCards} />
       {leadTarget != null && leadsShort ? (
         <p className="cap" style={{ marginTop: -14 }}>
@@ -192,33 +195,6 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
         </div>
       </section>
 
-      {/* ⑤ Leaderboard */}
-      {board.length ? (
-        <section className="abox">
-          <header className="abox-h">
-            <h2>Leaderboard — {MONTHS[month - 1]}</h2>
-            {myRank ? <span className="abox-count">You’re #{myRank} of {board.length}</span> : null}
-          </header>
-          <div className="abox-b flush">
-            <table className="tbl">
-              <thead><tr><th>#</th><th>Advisor</th><th>Cars invoiced</th><th>Bookings</th></tr></thead>
-              <tbody>
-                {board.map((r, i) => {
-                  const isMe = r.short.toUpperCase() === me.toUpperCase()
-                  return (
-                    <tr key={r.short} className={isMe ? 'lb-me' : undefined}>
-                      <td data-label="#">{i + 1}</td>
-                      <td data-label="Advisor">{isMe ? <b>{r.short} (you)</b> : r.short}</td>
-                      <td data-label="Cars invoiced">{r.salesMtd}</td>
-                      <td data-label="Bookings">{r.ordersMtd}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
     </>
   )
 }

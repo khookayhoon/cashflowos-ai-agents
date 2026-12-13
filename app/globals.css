@@ -563,3 +563,24 @@ code {
 .todo-list a:hover { text-decoration: underline; }
 .todo-list b { color: var(--t-red); }
 .tbl tr.lb-me td { background: var(--clay-tint); }
+
+/* ── Sales-units leaderboard (advisor Dashboard) ─────────────────── */
+.lb-card { background: #FFFDF9; border: 1px solid #EFE9DF; border-radius: 22px; padding: 16px 18px 14px; margin: 0 0 24px; box-shadow: 0 1px 3px rgba(60,40,20,.06); }
+.lb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.lb-tabs { display: inline-flex; background: #F0EBE2; border-radius: 999px; padding: 4px; gap: 2px; }
+.lb-tabs button { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; border: none; background: none; color: #6B6457; padding: 7px 16px; border-radius: 999px; cursor: pointer; }
+.lb-tabs button.on { background: #fff; color: #C0603F; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.lb-title { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; color: #C0603F; }
+.lb-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.lb-row { display: grid; grid-template-columns: 36px 34px 1fr auto; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 14px; min-height: 45px; }
+.lb-band { background: #F2ECE2; }
+.lb-top1 { background: #FBEFD9; }
+.lb-rank { font-size: 14px; color: #6B6457; text-align: center; }
+.lb-av { width: 32px; height: 32px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font: 700 12px Georgia, 'Times New Roman', serif; }
+.lb-name { font-weight: 600; font-size: 15px; color: #2B2621; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-id { font: 400 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9A9184; margin-left: 10px; }
+.lb-pts { font: 700 15px ui-monospace, SFMono-Regular, Menlo, monospace; color: #C0603F; }
+.lb-pts small { font-size: 11px; font-weight: 400; color: #9A9184; }
+.lb-you { border-top: 1px dashed #E5DDD0; margin-top: 10px; padding-top: 8px; }
+.lb-mine { background: #FBEAE6; border: 1px solid #E08A70; }
+@media (max-width: 768px) { .lb-cols { grid-template-columns: 1fr; gap: 0; } .lb-cols > div { display: contents; } }
