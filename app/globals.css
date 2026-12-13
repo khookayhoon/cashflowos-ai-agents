@@ -527,3 +527,6 @@ code {
 .sap-table .tbl { margin-top: 8px; }
 @media (max-width: 640px) { .sap-row { grid-template-columns: 60px 1fr 52px; gap: 8px; } }
 @media (forced-colors: active) { .sap-bar, .sap-key { forced-color-adjust: none; border: 1px solid CanvasText; } }
+.lou-link { font-size: 13px; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.lou-link:hover { text-decoration: underline; }
+.lou-need { color: var(--t-red); font-weight: 600; font-size: 12px; white-space: nowrap; }

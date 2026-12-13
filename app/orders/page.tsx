@@ -7,7 +7,7 @@
 // Status (Pending / Tagged / Registered) is tagged by Owner/Manager; Order Type + Tgt Reg come from the SA.
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
-import { advisorUnlinked, fmtDate, getOrders, type OrderRow } from '@/lib/dealer/data'
+import { advisorUnlinked, dateKL, fmtDate, getFinanceCodes, getOrders, type OrderRow } from '@/lib/dealer/data'
 import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
@@ -16,6 +16,7 @@ import ProofUpload from '@/app/_components/ProofUpload'
 import { ProofLinks } from '@/app/_components/ProofReview'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import OrderInputCell from '@/app/_components/OrderInputCell'
+import LouUpload from '@/app/_components/LouUpload'
 import { getStockList } from '@/lib/dealer/stock-list'
 import { saCommitments } from '@/lib/sa'
 import SaPerfChart, { type SaPerf } from '@/app/_components/SaPerfChart'
@@ -49,6 +50,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       return null
     }),
   ])
+  const finances = isAdvisor ? [] : await getFinanceCodes().catch(() => [] as string[])
   const commits = isAdvisor
     ? null
     : await saCommitments().catch(e => {
@@ -81,8 +83,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const mtd = rows.filter(isMtd)
   const outstanding = rows.filter(o => !isMtd(o))
 
-  // Owner view: one list, newest booking first.
-  const byDate = [...rows].sort((a, b) => (b.rco_date ?? '').localeCompare(a.rco_date ?? '') || b.rco_no.localeCompare(a.rco_no))
+  // Owner view: one list, oldest booking first (rows come from getOrders already sorted by RCO date ↑).
+  const byDate = [...rows].sort((a, b) => (a.rco_date ?? '9999').localeCompare(b.rco_date ?? '9999') || a.rco_no.localeCompare(b.rco_no))
 
   // SA performance this month: bookings taken MTD (follows the model filter, adds up to the MTD card)
   // vs their order commitment, plus sales (invoiced) MTD vs sales commitment — from Targets & Commitments › SA.
@@ -112,7 +114,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       <thead>
         <tr>
           <th>RCO#</th><th>RCO Date</th><th>Model</th><th>Model Code</th><th>Col</th><th>Opt Accy</th><th>Customer</th>
-          <th>SA</th><th>Aging</th><th>Order Type</th><th>Proofs</th><th>Status</th><th>Matched Chassis/Seq#</th><th>AP</th><th>Tgt Reg</th>
+          <th>SA</th><th>Aging</th><th>Order Type</th><th>LoU</th><th>Date Attached</th><th>Status</th><th>Matched Chassis/Seq#</th><th>AP</th><th>Tgt Reg</th>
         </tr>
       </thead>
       <tbody>
@@ -133,14 +135,25 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
               <td data-label="Order Type">
                 <OrderInputCell rcoNo={o.rco_no} field="payment_type" value={o.input.payment_type} editable={false} />
               </td>
-              <td data-label="Proofs">
+              <td data-label="LoU">
                 <div className="dt-proofs">
-                  <ProofLinks proofs={o.proofs} />
-                  {canUpload ? (
-                    <ProofUpload rcoNo={o.rco_no} defaultKind="booking_fee" carLabel={[`RCO ${o.rco_no}`, o.model_code, o.customer_name].filter(Boolean).join(' · ')} />
+                  {o.lou ? (
+                    <a className="lou-link" href={`/lou/view/${o.lou.id}`} target="_blank" rel="noopener noreferrer" title={o.lou.file_name ?? 'LoU'}>
+                      📄 LoU · <b>{o.lou.finance}</b>
+                    </a>
+                  ) : o.input.payment_type === 'loan' ? (
+                    <span className="lou-need">LoU needed</span>
+                  ) : o.input.payment_type ? (
+                    <span className="muted">Not needed</span>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                  {canUpload && o.input.payment_type !== 'cash' && o.input.payment_type !== 'po' ? (
+                    <LouUpload rcoNo={o.rco_no} finances={finances} replace={!!o.lou} />
                   ) : null}
                 </div>
               </td>
+              <td data-label="Date Attached">{o.lou ? fmtDate(dateKL(o.lou.created_at)) : <span className="muted">—</span>}</td>
               <td data-label="Status">
                 <OrderInputCell rcoNo={o.rco_no} field="order_status" value={o.input.order_status} editable={canTagStatus} />
               </td>
@@ -242,7 +255,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </>
       ) : (
         <>
-          <p className="rowlabel" style={{ marginTop: 28 }}>All open bookings — newest first ({byDate.length})</p>
+          <p className="rowlabel" style={{ marginTop: 28 }}>All open bookings — oldest first ({byDate.length})</p>
           {byDate.length ? render(byDate) : <div className="empty">No open bookings{model ? ` for ${model}` : ''}.</div>}
         </>
       )}

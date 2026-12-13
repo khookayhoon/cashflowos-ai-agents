@@ -282,7 +282,10 @@ export const ORDER_STATUSES: Array<[KkhOrderStatus, string]> = [['pending', 'Pen
  *  payment_type = Order Type and tgt_reg_date = Tgt Reg (the SA's), order_status = Status (Owner/Manager's). */
 export type OrderInput = { payment_type: PaymentType | null; tgt_reg_date: string | null; order_status: KkhOrderStatus | null }
 
-export type OrderRow = DealerOrder & { aging: number | null; proofs: ProofRow[]; input: OrderInput }
+/** Latest Letter of Undertaking attached to a booking (order_lou). */
+export type OrderLou = { id: number; finance: string; file_name: string | null; uploaded_by_name: string | null; created_at: string }
+
+export type OrderRow = DealerOrder & { aging: number | null; proofs: ProofRow[]; input: OrderInput; lou: OrderLou | null }
 
 const ORDER_COLS =
   'rco_no,rco_date,ap_date,fdp_seq,model_code,matched_chassis,ext_colour,int_colour,opt_accy,model_year,advisor_name,customer_name,order_status,down_payment,e_drafter,e_excise,trade_in,jpj_reg,di_date,rco_aging_days'
@@ -301,7 +304,7 @@ export async function getOrders(user: SessionUser): Promise<OrderRow[]> {
   if (orders.length === 0) return []
 
   const rcoNos = orders.map(o => o.rco_no)
-  const [proofs, inputs] = await Promise.all([getProofs({ rco_nos: rcoNos }), getOrderInputs(rcoNos)])
+  const [proofs, inputs, lous] = await Promise.all([getProofs({ rco_nos: rcoNos }), getOrderInputs(rcoNos), getOrderLous(rcoNos)])
   const byRco = new Map<string, ProofRow[]>()
   for (const p of proofs) {
     if (!p.rco_no) continue
@@ -314,8 +317,44 @@ export async function getOrders(user: SessionUser): Promise<OrderRow[]> {
     aging: o.rco_aging_days ?? daysSince(o.rco_date),
     proofs: byRco.get(o.rco_no) ?? [],
     input: inputs.get(o.rco_no) ?? { payment_type: null, tgt_reg_date: null, order_status: null },
+    lou: lous.get(o.rco_no) ?? null,
   }))
 }
+
+/** Latest LoU per RCO. Missing table → empty (run order-inputs.sql). */
+async function getOrderLous(rcoNos: string[]): Promise<Map<string, OrderLou>> {
+  const out = new Map<string, OrderLou>()
+  const uniq = [...new Set(rcoNos.filter(Boolean))]
+  for (let i = 0; i < uniq.length; i += 200) {
+    const { data, error } = await supabase
+      .from('order_lou')
+      .select('id,rco_no,finance,file_name,uploaded_by_name,created_at')
+      .in('rco_no', uniq.slice(i, i + 200))
+      .order('created_at', { ascending: true })
+    if (error) {
+      console.warn('[KKH] could not read LoUs:', error.message)
+      break
+    }
+    for (const r of data ?? []) out.set(r.rco_no, { id: r.id, finance: r.finance, file_name: r.file_name, uploaded_by_name: r.uploaded_by_name, created_at: r.created_at })
+  }
+  return out
+}
+
+/** Finance company codes seen in past sales (most used first) — suggestions for the LoU form. */
+export async function getFinanceCodes(): Promise<string[]> {
+  const rows = await fetchAll<{ bank_code: string | null }>('finance codes', (f, t) =>
+    supabase.from('dealer_sales').select('bank_code').not('bank_code', 'is', null).order('chassis_no').range(f, t),
+  )
+  const count = new Map<string, number>()
+  for (const r of rows) {
+    const c = (r.bank_code ?? '').trim().toUpperCase()
+    if (c) count.set(c, (count.get(c) ?? 0) + 1)
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c)
+}
+
+/** A timestamp → its Malaysia date 'YYYY-MM-DD'. */
+export const dateKL = (ts: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ts))
 
 /** Orders tab inputs (Order Type, Tgt Reg, Status) by RCO. Missing table → empty (run order-inputs.sql). */
 async function getOrderInputs(rcoNos: string[]): Promise<Map<string, OrderInput>> {
