@@ -73,11 +73,11 @@ export async function GET(req: Request) {
     if (claim !== 'go') return Response.json({ ok: true, skipped: true, trigger, day, reason: claim })
   }
 
-  // ① Latest exports from Google Drive — at most 30s; a failure never blocks the brief.
+  // ① Latest exports from Google Drive — at most 35s; a failure never blocks the brief.
   let sync: SyncInfo = null
   if (driveConfigured()) {
     try {
-      const s = await withTimeout(syncFromDrive('daily', `cron:${trigger}`), 30_000, 'Drive sync')
+      const s = await withTimeout(syncFromDrive('daily', `cron:${trigger}`), 35_000, 'Drive sync')
       const newest = s.files.filter(f => f.used && f.modifiedTime).map(f => f.modifiedTime!).sort().pop() ?? null
       sync = { ok: true, newestFileISO: newest, sales: s.sales, orders: s.orders?.active, stock: s.stock?.active }
     } catch (e: any) {

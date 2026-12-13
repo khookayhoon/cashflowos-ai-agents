@@ -29,7 +29,11 @@ export function robotEmail(): string | null {
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url')
 
+// Google tokens last an hour — reuse one instead of signing in for every file.
+let cached: { token: string; exp: number } | null = null
+
 async function accessToken(): Promise<string> {
+  if (cached && cached.exp > Date.now() + 60_000) return cached.token
   const sa = serviceAccount()
   const now = Math.floor(Date.now() / 1000)
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
@@ -48,6 +52,7 @@ async function accessToken(): Promise<string> {
   })
   const j = await res.json().catch(() => ({}))
   if (!res.ok || !j.access_token) throw new Error(`Google sign-in failed: ${j.error_description || j.error || res.status}`)
+  cached = { token: j.access_token, exp: Date.now() + Number(j.expires_in || 3600) * 1000 }
   return j.access_token
 }
 

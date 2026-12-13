@@ -17,8 +17,10 @@ export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): P
     const cur = newest.get(k)
     if (!cur || f.modifiedTime > cur.modifiedTime) newest.set(k, f)
   }
-  const files: SyncFile[] = []
-  for (const f of newest.values()) files.push({ name: f.name, data: await downloadFile(f), modifiedTime: f.modifiedTime })
+  // Download all files at the same time (much faster than one by one).
+  const files: SyncFile[] = await Promise.all(
+    [...newest.values()].map(async f => ({ name: f.name, data: await downloadFile(f), modifiedTime: f.modifiedTime })),
+  )
   if (files.length === 0) throw new Error('No dealer export files found in the Drive folder.')
   return runDealerSync(supabase, files, { trigger, by })
 }
