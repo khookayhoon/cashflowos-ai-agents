@@ -447,3 +447,6 @@ code {
 .sit-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-faint); }
 @media (max-width: 900px) { .sit-pair { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .sit-tiles { grid-template-columns: 1fr 1fr 1fr; gap: 8px; } .sit-tiles .kpi-card { padding: 10px; } .sit-tiles .kpi-pct { font-size: 19px; } .sit-tables { grid-template-columns: 1fr; } }
+.sit-list { margin-top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-13); padding: 10px 14px; }
+.sit-list summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.sit-list .tbl { margin-top: 10px; }

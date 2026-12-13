@@ -1,4 +1,4 @@
-import type { Situation, SituationRow } from '@/lib/situation'
+import type { CarStatus, Situation, SituationRow } from '@/lib/situation'
 
 // Sales tab › Current situation — MTD performance, risk review, and the three month tables.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -15,7 +15,10 @@ function Tile({ label, value, sub, bad }: { label: string; value: string | numbe
 const pctCell = (p: number | null) => (p == null ? '—' : <span className={p < 100 ? 'pct-behind' : 'pct-ok'}>{p}%</span>)
 const rowClass = (r: SituationRow) => (r.group === 'Others' ? 'others' : r.group === 'Unknown' ? 'unknown' : '')
 
-export default function SalesSituation({ s }: { s: Situation }) {
+const STATUS_ORDER: CarStatus[] = ['Ready stock', 'In transit', 'FDP allocation', 'Matched (STM)']
+const fmt = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
+
+export default function SalesSituation({ s, shortName }: { s: Situation; shortName: (full: string | null) => string }) {
   const [y, m] = s.month.split('-').map(Number)
   const label = `${MONTHS[m - 1]} ${y}`
   const t = s.total
@@ -37,7 +40,7 @@ export default function SalesSituation({ s }: { s: Situation }) {
         <div>
           <h3 className="sit-h">Risk review</h3>
           <div className="kpi-grid sit-tiles">
-            <Tile label="Forecast sales" value={s.forecast} sub={`${s.sales} registered + ${s.taggedToCome} tagged`} />
+            <Tile label="Forecast sales" value={s.forecast} sub={`${s.sales} registered + ${s.taggedToCome} bookings with a car`} />
             <Tile label="Forecast gap" value={gapTxt} bad={s.forecastGap != null && s.forecastGap < 0} />
             <Tile label="Forecast ach." value={s.forecastPct == null ? '—' : `${s.forecastPct}%`} bad={s.forecastPct != null && s.forecastPct < 100} />
           </div>
@@ -102,7 +105,7 @@ export default function SalesSituation({ s }: { s: Situation }) {
         <div className="sit-t">
           <h3 className="sit-h">Convert to sales (registered in {MONTHS[m - 1]})</h3>
           <table className="tbl model-tbl">
-            <thead><tr><th>Model</th><th>From C/F orders</th><th>From MTD orders</th><th>Σ</th></tr></thead>
+            <thead><tr><th>Model</th><th>From C/F orders</th><th>From MTD orders</th><th>Σ</th><th>Forecast</th></tr></thead>
             <tbody>
               {s.rows.map(r => (
                 <tr key={r.group} className={rowClass(r)}>
@@ -110,6 +113,7 @@ export default function SalesSituation({ s }: { s: Situation }) {
                   <td data-label="From C/F orders">{r.cfSold}</td>
                   <td data-label="From MTD orders">{r.mtdSold}</td>
                   <td data-label="Σ"><b>{r.sold}</b></td>
+                  <td data-label="Forecast">{r.forecast}</td>
                 </tr>
               ))}
               <tr className="total">
@@ -117,13 +121,39 @@ export default function SalesSituation({ s }: { s: Situation }) {
                 <td data-label="From C/F orders"><b>{t.cfSold}</b></td>
                 <td data-label="From MTD orders"><b>{t.mtdSold}</b></td>
                 <td data-label="Σ"><b>{t.sold}</b></td>
+                <td data-label="Forecast"><b>{t.forecast}</b></td>
               </tr>
             </tbody>
           </table>
         </div>
       </div>
+      <details className="sit-list">
+        <summary>
+          <b>Forecast — {s.forecastList.length} open bookings with a car linked</b>
+          <span className="dt-sub">{STATUS_ORDER.map(st => [st, s.forecastList.filter(c => c.status === st).length] as const).filter(([, n]) => n).map(([st, n]) => `${st} ${n}`).join(' · ') || 'none yet'}</span>
+        </summary>
+        {s.orphanTags ? <div className="banner warn">⚠️ {s.orphanTags} car{s.orphanTags > 1 ? 's are' : ' is'} tagged to a booking number that isn’t in the STM Outstanding export — check the booking or re-export STM.</div> : null}
+        {s.forecastList.length ? (
+          <table className="tbl">
+            <thead><tr><th>Car</th><th>Booking</th><th>Booked</th><th>Model</th><th>Advisor</th><th>Customer</th><th>Chassis</th></tr></thead>
+            <tbody>
+              {s.forecastList.map(c => (
+                <tr key={c.rco_no}>
+                  <td data-label="Car"><span className={`pill ${c.status === 'Ready stock' ? 'paid' : c.status === 'In transit' ? 'pending' : 'waiting'}`}>{c.status}</span>{c.registered ? <span className="dt-sub">JPJ registered</span> : null}</td>
+                  <td data-label="Booking">{c.rco_no}</td>
+                  <td data-label="Booked">{fmt(c.rco_date)}</td>
+                  <td data-label="Model">{c.group}</td>
+                  <td data-label="Advisor">{shortName(c.advisor_name)}</td>
+                  <td data-label="Customer">{c.customer_name ?? '—'}</td>
+                  <td data-label="Chassis">{c.chassis ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="dt-none">No open booking has a car linked yet.</p>}
+      </details>
       <p className="sit-note">
-        Sale = registered (JPJ reg date). Forecast = registered this month + cars tagged to a booking (ready stock, in transit, FDP allocation), each car once.
+        Sale = registered (JPJ reg date). Forecast = registered this month + open bookings with a car linked (ready stock, in transit, FDP allocation or chassis matched in STM), each booking once.
         Cancellations are tracked from {s.cancelSince.split('-').reverse().join('/')}. Order targets come from the Targets sheet › Model tab.
       </p>
     </section>

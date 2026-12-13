@@ -74,7 +74,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
         </div>
       ) : null}
 
-      {situation ? <SalesSituation s={situation} /> : null}
+      {situation ? <SalesSituation s={situation} shortName={n => (n ? adv.short(n) : '—')} /> : null}
 
       <div className="grid">
         <Stat label={`Cars invoiced ${year}`} value={ytd} />

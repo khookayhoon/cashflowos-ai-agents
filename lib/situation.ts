@@ -8,14 +8,21 @@ import { groupOf, isModelGroup, MODEL_GROUPS, type ModelGroup } from './model-de
 //   C/F order   = booking made BEFORE this month (carried forward).
 //   MTD order   = booking made THIS month.
 //   Cancelled   = booking that left STM Outstanding without an invoice (detected from 13 Dec 2026).
-//   Forecast    = registered this month + cars tagged to a booking that aren't registered yet
-//                 (ready stock, in-transit and FDP allocations; each chassis counted once).
+//   Forecast    = registered this month + open bookings that have a car linked to them
+//                 (ready stock, in transit, FDP allocation, or chassis matched in STM; each booking once).
 
 export type SituationRow = {
   group: ModelGroup | 'Unknown'
   cf: number; cfSold: number; cfCancelled: number; cfLeft: number
   mtdTarget: number | null; mtd: number; mtdPct: number | null; mtdSold: number; mtdCancelled: number; mtdLeft: number
   sold: number
+  forecast: number              // registered + open bookings with a car linked
+}
+
+export type CarStatus = 'Ready stock' | 'In transit' | 'FDP allocation' | 'Matched (STM)'
+export type ForecastCar = {
+  rco_no: string; rco_date: string | null; group: ModelGroup | 'Unknown'; model_code: string | null
+  advisor_name: string | null; customer_name: string | null; status: CarStatus; chassis: string | null; registered: boolean
 }
 
 export type Situation = {
@@ -26,7 +33,9 @@ export type Situation = {
   forecast: number
   forecastGap: number | null
   forecastPct: number | null
-  taggedToCome: number          // forecast minus sales
+  taggedToCome: number          // open bookings with a car linked (forecast minus sales)
+  forecastList: ForecastCar[]
+  orphanTags: number            // cars tagged to a booking number not in STM
   rows: SituationRow[]
   total: SituationRow
   cancelSince: string           // first day cancellations were tracked
@@ -58,15 +67,15 @@ export async function getSituation(): Promise<Situation> {
     getModelGroupMap(),
     all<{ chassis_no: string; model_code: string | null; rco_no: string | null; rco_date: string | null }>((a, b) =>
       supabase.from('dealer_sales').select('chassis_no,model_code,rco_no,rco_date').gte('reg_date', start).lt('reg_date', next).order('chassis_no').range(a, b)),
-    all<{ rco_no: string; model_code: string | null; rco_date: string | null; matched_chassis: string | null; jpj_reg: boolean | null }>((a, b) =>
-      supabase.from('dealer_orders').select('rco_no,model_code,rco_date,matched_chassis,jpj_reg').eq('active', true).order('rco_no').range(a, b)),
+    all<{ rco_no: string; model_code: string | null; rco_date: string | null; matched_chassis: string | null; jpj_reg: boolean | null; advisor_name: string | null; customer_name: string | null }>((a, b) =>
+      supabase.from('dealer_orders').select('rco_no,model_code,rco_date,matched_chassis,jpj_reg,advisor_name,customer_name').eq('active', true).order('rco_no').range(a, b)),
     all<{ rco_no: string; model_code: string | null; rco_date: string | null }>((a, b) =>
       supabase.from('dealer_orders').select('rco_no,model_code,rco_date').eq('closed_reason', 'cancelled').gte('closed_at', start).lt('closed_at', next).order('rco_no').range(a, b)),
     // booking dates of closed orders (fallback when the Sales Register has no booking date)
     all<{ rco_no: string; rco_date: string | null }>((a, b) =>
       supabase.from('dealer_orders').select('rco_no,rco_date').eq('active', false).order('rco_no').range(a, b)),
     all<{ stock_key: string; chassis_no: string | null; stock_type: string | null; rco_no: string | null }>((a, b) =>
-      supabase.from('dealer_stock').select('stock_key,chassis_no,stock_type,rco_no').eq('active', true).not('rco_no', 'is', null).order('stock_key').range(a, b)),
+      supabase.from('dealer_stock').select('stock_key,chassis_no,stock_type,rco_no').eq('active', true).order('stock_key').range(a, b)),
     all<{ alloc_key: string; chassis_no: string | null; rco_no: string | null }>((a, b) =>
       supabase.from('dealer_allocations').select('alloc_key,chassis_no,rco_no').eq('active', true).not('rco_no', 'is', null).order('alloc_key').range(a, b)),
     supabase.from('outlet_targets').select('sales').eq('year', y).eq('month', m).maybeSingle(),
@@ -74,7 +83,7 @@ export async function getSituation(): Promise<Situation> {
   ])
 
   const groups: (ModelGroup | 'Unknown')[] = [...MODEL_GROUPS, 'Unknown']
-  const blank = (g: SituationRow['group']): SituationRow => ({ group: g, cf: 0, cfSold: 0, cfCancelled: 0, cfLeft: 0, mtdTarget: null, mtd: 0, mtdPct: null, mtdSold: 0, mtdCancelled: 0, mtdLeft: 0, sold: 0 })
+  const blank = (g: SituationRow['group']): SituationRow => ({ group: g, cf: 0, cfSold: 0, cfCancelled: 0, cfLeft: 0, mtdTarget: null, mtd: 0, mtdPct: null, mtdSold: 0, mtdCancelled: 0, mtdLeft: 0, sold: 0, forecast: 0 })
   const rows = new Map(groups.map(g => [g, blank(g)]))
   const row = (code: string | null) => rows.get(groupOf(map, code))!
   for (const t of modelT.data ?? []) {
@@ -115,28 +124,58 @@ export async function getSituation(): Promise<Situation> {
     r.mtdPct = pct(r.mtd, r.mtdTarget)
   }
 
-  // Forecast: tagged cars still to register, one per chassis.
-  const tagged = new Set<string>()
+  // Forecast: every open booking that has a car linked to it (each booking once).
+  // Link order: ready stock → in transit → FDP allocation → chassis matched in STM.
+  const RANK: Record<CarStatus, number> = { 'Ready stock': 0, 'In transit': 1, 'FDP allocation': 2, 'Matched (STM)': 3 }
+  const carOf = new Map<string, { status: CarStatus; chassis: string | null }>()
+  const link = (rco: string | null, status: CarStatus, chassis: string | null) => {
+    const k = up(rco)
+    if (!k || (chassis && soldChassis.has(up(chassis)))) return
+    const cur = carOf.get(k)
+    if (!cur || RANK[status] < RANK[cur.status]) carOf.set(k, { status, chassis: up(chassis) || cur?.chassis || null })
+  }
+  const stockByChassis = new Map(stock.map(s => [up(s.chassis_no), s]))
   for (const s of stock) {
-    if (!['STOCK', 'IN_TRANSIT'].includes(up(s.stock_type))) continue
-    const k = up(s.chassis_no) || s.stock_key
-    if (!soldChassis.has(k)) tagged.add(k)
+    const t = up(s.stock_type)
+    if (t === 'STOCK') link(s.rco_no, 'Ready stock', s.chassis_no)
+    else if (t === 'IN_TRANSIT') link(s.rco_no, 'In transit', s.chassis_no)
   }
   for (const a of alloc) {
-    const k = up(a.chassis_no) || a.alloc_key
-    if (!soldChassis.has(k)) tagged.add(k)
+    const inStock = a.chassis_no ? stockByChassis.get(up(a.chassis_no)) : undefined
+    const t = up(inStock?.stock_type)
+    link(a.rco_no, t === 'STOCK' ? 'Ready stock' : t === 'IN_TRANSIT' ? 'In transit' : 'FDP allocation', a.chassis_no)
   }
+  for (const o of openOrders) {
+    if (!o.matched_chassis) continue
+    const t = up(stockByChassis.get(up(o.matched_chassis))?.stock_type)
+    link(o.rco_no, t === 'STOCK' ? 'Ready stock' : t === 'IN_TRANSIT' ? 'In transit' : 'Matched (STM)', o.matched_chassis)
+  }
+  const forecastList: ForecastCar[] = []
+  const openRco = new Set<string>()
+  for (const o of openOrders) {
+    const k = up(o.rco_no)
+    openRco.add(k)
+    if (soldRco.has(k)) continue
+    const car = carOf.get(k)
+    if (!car) continue
+    forecastList.push({ rco_no: o.rco_no, rco_date: o.rco_date, group: groupOf(map, o.model_code), model_code: o.model_code, advisor_name: o.advisor_name, customer_name: o.customer_name, status: car.status, chassis: car.chassis, registered: !!o.jpj_reg })
+    row(o.model_code).forecast++
+  }
+  forecastList.sort((a, b) => RANK[a.status] - RANK[b.status] || (a.rco_date ?? '').localeCompare(b.rco_date ?? ''))
+  // Cars tagged to a booking number that isn't in the STM export (worth checking).
+  const orphanTags = [...carOf.keys()].filter(k => !openRco.has(k) && !soldRco.has(k)).length
+  for (const s of sales) row(s.model_code).forecast++
 
-  const list = [...rows.values()].filter(r => r.group !== 'Unknown' || r.cf + r.mtd > 0)
+  const list = [...rows.values()].filter(r => r.group !== 'Unknown' || r.cf + r.mtd + r.forecast > 0)
   const total = blank('Others')
   for (const r of list) {
-    for (const k of ['cf', 'cfSold', 'cfCancelled', 'cfLeft', 'mtd', 'mtdSold', 'mtdCancelled', 'mtdLeft', 'sold'] as const) total[k] += r[k]
+    for (const k of ['cf', 'cfSold', 'cfCancelled', 'cfLeft', 'mtd', 'mtdSold', 'mtdCancelled', 'mtdLeft', 'sold', 'forecast'] as const) total[k] += r[k]
     if (r.mtdTarget != null) total.mtdTarget = (total.mtdTarget ?? 0) + r.mtdTarget
   }
   total.mtdPct = pct(total.mtd, total.mtdTarget)
 
   const salesTarget = outlet.data?.sales != null ? Number(outlet.data.sales) : null
-  const forecast = sales.length + tagged.size
+  const forecast = sales.length + forecastList.length
   return {
     month,
     salesTarget,
@@ -145,7 +184,9 @@ export async function getSituation(): Promise<Situation> {
     forecast,
     forecastGap: salesTarget != null ? forecast - salesTarget : null,
     forecastPct: pct(forecast, salesTarget),
-    taggedToCome: tagged.size,
+    taggedToCome: forecastList.length,
+    forecastList,
+    orphanTags,
     rows: list,
     total,
     cancelSince: '2026-12-13',
