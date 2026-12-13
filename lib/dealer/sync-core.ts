@@ -16,9 +16,9 @@ export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?:
 export type SyncSummary = {
   files: { name: string; kind: string | null; used: boolean; modifiedTime?: string }[]
   reference?: { advisors: number; models: number } 
-  targets?: { sa: number; outlet: number; oap: number }
+  targets?: { sa: number; outlet: number; oap: number; model?: number }
   sales?: number
-  orders?: { active: number; closed: number }
+  orders?: { active: number; closed: number; cancelled?: number }
   stock?: { active: number; gone: number }
   allocations?: { active: number; gone: number }
   cashIn?: { customerPortions: number; bankDisbursements: number; bankWaiting: number }
@@ -57,6 +57,37 @@ async function deactivateMissing(db: SupabaseClient, table: string, keyCol: stri
     if (error) throw new Error(`${table} deactivate: ${error.message}`)
   }
   return gone.length
+}
+
+// A booking that leaves the STM Outstanding export was either invoiced (a sale with that
+// RCO number exists) or cancelled. Recorded with the day it left (Malaysia time), from 13 Dec 2026.
+// Bookings marked cancelled are re-checked every sync and flipped to invoiced if a sale turns up later.
+async function closeMissingOrders(db: SupabaseClient, keys: string[]): Promise<{ closed: number; cancelled: number }> {
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+  const keep = new Set(keys)
+  const openRows = await selectAll<{ rco_no: string }>((a, b) => db.from('dealer_orders').select('rco_no').eq('active', true).order('rco_no').range(a, b))
+  const gone = openRows.map(r => r.rco_no).filter(k => !keep.has(k))
+  const cancelledRows = await selectAll<{ rco_no: string }>((a, b) => db.from('dealer_orders').select('rco_no').eq('closed_reason', 'cancelled').order('rco_no').range(a, b))
+  const recheck = cancelledRows.map(r => r.rco_no).filter(k => !keep.has(k))
+  const sold = new Set<string>()
+  const ask = [...gone, ...recheck]
+  for (let i = 0; i < ask.length; i += 200) {
+    const { data, error } = await db.from('dealer_sales').select('rco_no').in('rco_no', ask.slice(i, i + 200))
+    if (error) throw new Error(`dealer_sales lookup: ${error.message}`)
+    for (const r of data ?? []) if (r.rco_no) sold.add(String(r.rco_no).toUpperCase())
+  }
+  const set = async (list: string[], patch: Record<string, unknown>) => {
+    for (let i = 0; i < list.length; i += 200) {
+      const { error } = await db.from('dealer_orders').update({ ...patch, synced_at: nowISO() }).in('rco_no', list.slice(i, i + 200))
+      if (error) throw new Error(`dealer_orders close: ${error.message}`)
+    }
+  }
+  const goneSold = gone.filter(k => sold.has(k.toUpperCase()))
+  const goneCancelled = gone.filter(k => !sold.has(k.toUpperCase()))
+  await set(goneSold, { active: false, closed_reason: 'invoiced', closed_at: today })
+  await set(goneCancelled, { active: false, closed_reason: 'cancelled', closed_at: today })
+  await set(recheck.filter(k => sold.has(k.toUpperCase())), { closed_reason: 'invoiced' }) // keeps closed_at
+  return { closed: gone.length, cancelled: goneCancelled.length }
 }
 
 // Delete rows whose key is no longer in the sheet (reference tables only).
@@ -181,13 +212,15 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       await upsertAll(db, 'sa_targets', t.sa.map(r => ({ ...r, synced_at: nowISO() })), 'year,month,short_name')
       await upsertAll(db, 'outlet_targets', t.outlet.map(r => ({ ...r, synced_at: nowISO() })), 'year,month')
       await upsertAll(db, 'oap_targets', t.oap.map(r => ({ ...r, synced_at: nowISO() })), 'year,model')
+      if (t.model.length) await upsertAll(db, 'model_targets', t.model.map(r => ({ ...r, synced_at: nowISO() })), 'year,month,model_group')
       // rows removed from the sheet are removed here too (per year present in the sheet)
       for (const year of new Set([...t.sa, ...t.outlet, ...t.oap].map(r => r.year))) {
         await removeMissingYear(db, 'sa_targets', year, ['month', 'short_name'], t.sa.filter(r => r.year === year).map(r => [r.month, r.short_name]))
         await removeMissingYear(db, 'outlet_targets', year, ['month'], t.outlet.filter(r => r.year === year).map(r => [r.month]))
         await removeMissingYear(db, 'oap_targets', year, ['model'], t.oap.filter(r => r.year === year).map(r => [r.model]))
+        if (t.model.length) await removeMissingYear(db, 'model_targets', year, ['month', 'model_group'], t.model.filter(r => r.year === year).map(r => [r.month, r.model_group]))
       }
-      summary.targets = { sa: t.sa.length, outlet: t.outlet.length, oap: t.oap.length }
+      summary.targets = { sa: t.sa.length, outlet: t.outlet.length, oap: t.oap.length, model: t.model.length }
     }
 
     // ── Sales → dealer_sales + Cash In + Customers ──
@@ -219,8 +252,10 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     const stmFile = pick.get('stm_outstanding')
     if (stmFile) {
       const orders = parseStm(stmFile.data)
-      await upsertAll(db, 'dealer_orders', orders.map(o => ({ ...o, active: true, synced_at: nowISO() })), 'rco_no')
-      summary.orders = { active: orders.length, closed: await deactivateMissing(db, 'dealer_orders', 'rco_no', orders.map(o => o.rco_no)) }
+      // still open → clear any earlier close mark (e.g. a booking that reappears)
+      await upsertAll(db, 'dealer_orders', orders.map(o => ({ ...o, active: true, closed_reason: null, closed_at: null, synced_at: nowISO() })), 'rco_no')
+      const c = await closeMissingOrders(db, orders.map(o => o.rco_no))
+      summary.orders = { active: orders.length, closed: c.closed, cancelled: c.cancelled }
     }
 
     // ── Stock ──

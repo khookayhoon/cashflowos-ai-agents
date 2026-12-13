@@ -435,3 +435,15 @@ code {
 .pct-behind { color: var(--t-red); font-weight: 600; }
 .pct-ok { color: var(--t-black); font-weight: 600; }
 .tbl tr.cur td { background: var(--clay-tint); }
+
+/* Sales › Current situation */
+.sit { margin-bottom: 22px; }
+.sit-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.sit-h { margin: 0 0 8px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-soft); }
+.sit-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sit-tiles .kpi-pct { font-size: 24px; }
+.sit-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; margin-top: 16px; }
+.sit-t .model-tbl { margin: 0; }
+.sit-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-faint); }
+@media (max-width: 900px) { .sit-pair { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .sit-tiles { grid-template-columns: 1fr 1fr 1fr; gap: 8px; } .sit-tiles .kpi-card { padding: 10px; } .sit-tiles .kpi-pct { font-size: 19px; } .sit-tables { grid-template-columns: 1fr; } }

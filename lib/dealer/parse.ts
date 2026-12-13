@@ -325,6 +325,7 @@ const SR = {
   reg_no: 7,
   invoice_no: 12,
   invoice_date: 13,
+  rco_date: 21,
   bank_code: 27,
   invoice_total: 33,
 } as const
@@ -354,6 +355,7 @@ export function parseSalesRegister(buf: Bin, opts: SinceOpts = {}): RegisterRow[
       chassis_no: chassis.toUpperCase(),
       invoice_no: toStr(row[SR.invoice_no]),
       invoice_date,
+      rco_date: toDate(row[SR.rco_date]),
       customer_ref: toStr(row[SR.customer_ref]),
       customer_name: toStr(row[SR.customer_name]),
       advisor_code: toStr(row[SR.advisor_code]),
@@ -393,6 +395,7 @@ export function mergeSales(vs: VehicleSaleRow[], reg: RegisterRow[]): DealerSale
       reg_no: v.reg_no ?? r?.reg_no ?? null,
       reg_date: v.reg_date,
       rco_no: v.rco_no,
+      rco_date: r?.rco_date ?? null,
       customer_ref: v.customer_ref ?? r?.customer_ref ?? null,
       customer_name: v.customer_name ?? r?.customer_name ?? null,
       advisor_code,

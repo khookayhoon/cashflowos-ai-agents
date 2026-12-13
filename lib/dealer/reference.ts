@@ -79,6 +79,8 @@ export function parseMasterReference(buf: Buffer | Uint8Array) {
   return { advisors: dedupe(advisors, r => r.short_name.toUpperCase()), models: dedupe(models, r => r.model_code) }
 }
 
+export type ModelTargetRow = { year: number; month: number; model_group: string; sales_target: number | null; order_target: number | null; updated: string | null }
+
 export function parseTargets(buf: Buffer | Uint8Array) {
   const wb = XLSX.read(buf, { type: 'buffer', raw: true })
   const measures = (t: ReturnType<typeof table>, r: unknown[]): Measures => ({
@@ -110,7 +112,18 @@ export function parseTargets(buf: Buffer | Uint8Array) {
     if (!year || !model || !group) continue // skips the "Total" row
     oap.push({ year, model, model_group: group, oap: num(pick(r, p.idx('OAP'))), rap: num(pick(r, p.idx('RAP'))), updated: str(pick(r, p.idx('Updated'))) })
   }
+  // Optional "Model" tab: monthly sales + order targets per model group.
+  const model: ModelTargetRow[] = []
+  if (wb.SheetNames.some(n => n.trim().toLowerCase() === 'model')) {
+    const m = table(wb, 'Model', 'Model Group')
+    for (const r of m.rows) {
+      const year = int(pick(r, m.idx('Year'))), month = int(pick(r, m.idx('Month'))), group = str(pick(r, m.idx('Model Group')))
+      if (!year || !month || month < 1 || month > 12 || !group) continue
+      model.push({ year, month, model_group: group, sales_target: num(pick(r, m.idx('Sales Target'))), order_target: num(pick(r, m.idx('Order Target'))), updated: str(pick(r, m.idx('Updated'))) })
+    }
+  }
   return {
+    model: dedupe(model, r => `${r.year}:${r.month}:${r.model_group.toLowerCase()}`),
     sa: dedupe(sa, r => `${r.year}:${r.month}:${r.short_name.toUpperCase()}`),
     outlet: dedupe(outlet, r => `${r.year}:${r.month}`),
     oap: dedupe(oap, r => `${r.year}:${r.model.toUpperCase()}`),

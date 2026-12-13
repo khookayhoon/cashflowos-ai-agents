@@ -12,6 +12,7 @@ export type DealerSale = {
   reg_no: string | null
   reg_date: string | null
   rco_no: string | null
+  rco_date: string | null       // booking (RCO) date, from Sales Register col 21
   customer_ref: string | null   // dealer system customer ID — internal link only, never shown
   customer_name: string | null
   advisor_code: string | null   // e.g. 11000475, OFF331
@@ -83,6 +84,7 @@ export type RegisterRow = {
   chassis_no: string
   invoice_no: string | null
   invoice_date: string | null
+  rco_date: string | null
   customer_ref: string | null
   customer_name: string | null
   advisor_code: string | null

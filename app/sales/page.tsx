@@ -23,6 +23,8 @@ import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
+import { getSituation } from '@/lib/situation'
+import SalesSituation from '@/app/_components/SalesSituation'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +40,12 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
 
   const unlinked = advisorUnlinked(user)
   const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
-  const [all, pending, groupMap, adv] = await Promise.all([getSales(user), getPendingProofs(user), getModelGroupMap(), getAdvisors()])
+  // Month situation: management only (Owner, Manager, Executive).
+  const showSituation = ['owner', 'manager', 'executive'].includes(user.role)
+  const [all, pending, groupMap, adv, situation] = await Promise.all([
+    getSales(user), getPendingProofs(user), getModelGroupMap(), getAdvisors(),
+    showSituation ? getSituation().catch(e => { console.error('[KKH] situation:', e); return null }) : Promise.resolve(null),
+  ])
 
   const today = todayKL()
   const year = today.slice(0, 4)
@@ -66,6 +73,8 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
           Your account isn’t linked to an advisor name yet — ask the Owner/Manager (Team &amp; Access).
         </div>
       ) : null}
+
+      {situation ? <SalesSituation s={situation} /> : null}
 
       <div className="grid">
         <Stat label={`Cars invoiced ${year}`} value={ytd} />
