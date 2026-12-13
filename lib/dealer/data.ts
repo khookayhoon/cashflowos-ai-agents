@@ -353,6 +353,35 @@ export async function getFinanceCodes(): Promise<string[]> {
   return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c)
 }
 
+/** Registration found for a booking: from the sales register (reg no. + date), else Toyota's STM JPJ flag. */
+export type OrderReg = { source: 'sales' | 'jpj'; reg_no: string | null; reg_date: string | null }
+
+/** Registered cars among these bookings — looked up in dealer_sales by RCO# and by chassis. */
+export async function getRegistrations(refs: Array<{ rco_no: string; chassis: string | null }>): Promise<Map<string, OrderReg>> {
+  const out = new Map<string, OrderReg>()
+  const byChassis = new Map<string, string>() // chassis → rco
+  for (const r of refs) if (r.chassis) byChassis.set(r.chassis.trim().toUpperCase(), r.rco_no)
+  const rcos = [...new Set(refs.map(r => r.rco_no))]
+  const chassis = [...byChassis.keys()]
+  const take = (rco: string, s: { reg_no: string | null; reg_date: string | null }) => {
+    if (!s.reg_no && !s.reg_date) return
+    const prev = out.get(rco)
+    if (!prev || (!prev.reg_date && s.reg_date)) out.set(rco, { source: 'sales', reg_no: s.reg_no, reg_date: s.reg_date })
+  }
+  for (let i = 0; i < rcos.length; i += 200) {
+    const { data } = await supabase.from('dealer_sales').select('rco_no,reg_no,reg_date').in('rco_no', rcos.slice(i, i + 200))
+    for (const s of (data ?? []) as any[]) if (s.rco_no) take(s.rco_no, s)
+  }
+  for (let i = 0; i < chassis.length; i += 200) {
+    const { data } = await supabase.from('dealer_sales').select('chassis_no,reg_no,reg_date').in('chassis_no', chassis.slice(i, i + 200))
+    for (const s of (data ?? []) as any[]) {
+      const rco = byChassis.get(String(s.chassis_no).trim().toUpperCase())
+      if (rco) take(rco, s)
+    }
+  }
+  return out
+}
+
 /** A timestamp → its Malaysia date 'YYYY-MM-DD'. */
 export const dateKL = (ts: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ts))
 

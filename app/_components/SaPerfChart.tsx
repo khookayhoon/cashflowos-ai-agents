@@ -1,56 +1,45 @@
-// Orders tab › SA performance this month as a horizontal grouped bar chart:
-// per SA, bookings taken (orders) and cars invoiced (sales), with a commit tick when the
-// Targets & Commitments sheet has one. Same scale (cars), one axis. Plain HTML/CSS — no
-// chart library. Hover any row for the full numbers; a table view sits underneath.
+// Orders tab › SA performance this month: one column per SA = bookings taken (orders),
+// highest to lowest. A thin tick marks the SA's order commitment when the Targets &
+// Commitments sheet has one. Plain HTML/CSS — no chart library. Hover a column for the
+// numbers; a table view sits underneath.
 
-export type SaPerf = { sa: string; orders: number; orderCommit: number | null; sales: number | null; salesCommit: number | null; open: number }
+export type SaPerf = { sa: string; orders: number; orderCommit: number | null }
 
-const pct = (a: number | null, b: number | null) => (a == null || !b ? null : Math.round((a / b) * 100))
+const pct = (a: number, b: number | null) => (!b ? null : Math.round((a / b) * 100))
 
 export default function SaPerfChart({ rows, month, model }: { rows: SaPerf[]; month: string; model: string | null }) {
-  const max = Math.max(1, ...rows.flatMap(r => [r.orders, r.sales ?? 0, r.orderCommit ?? 0, r.salesCommit ?? 0]))
-  const w = (v: number) => `${(v / max) * 100}%`
-  const total = (f: (p: SaPerf) => number | null) => rows.reduce((t, p) => t + (f(p) ?? 0), 0)
-  const hasCommits = rows.some(r => r.orderCommit != null || r.salesCommit != null)
+  const sorted = [...rows].sort((a, b) => b.orders - a.orders || a.sa.localeCompare(b.sa))
+  const max = Math.max(1, ...sorted.flatMap(r => [r.orders, r.orderCommit ?? 0]))
+  const h = (v: number) => `${(v / max) * 100}%`
+  const total = sorted.reduce((t, r) => t + r.orders, 0)
+  const totalCommit = sorted.reduce((t, r) => t + (r.orderCommit ?? 0), 0)
+  const hasCommits = sorted.some(r => r.orderCommit != null)
 
   return (
-    <section className="viz-root sap" aria-label={`SA performance, ${month}`}>
+    <section className="viz-root sap" aria-label={`SA orders, ${month}`}>
       <div className="sap-head">
-        <p className="rowlabel" style={{ margin: 0 }}>SA performance — {month}{model ? ` (${model} bookings)` : ''}</p>
+        <p className="rowlabel" style={{ margin: 0 }}>SA performance — {month} orders{model ? ` (${model})` : ''}</p>
         <div className="sap-legend" aria-hidden="true">
-          <span><i className="sap-key s1" />{month} orders <b>{total(r => r.orders)}</b></span>
-          <span><i className="sap-key s2" />{month} sales <b>{total(r => r.sales)}</b></span>
-          {hasCommits ? <span><i className="sap-key tick" />Commit</span> : null}
+          <span>Total <b>{total}</b>{hasCommits ? <> / {totalCommit} commit</> : null}</span>
+          {hasCommits ? <span><i className="sap-key tick-h" />Commit</span> : null}
         </div>
       </div>
-      {!hasCommits ? <p className="cap sap-note">No {month} commitments in Targets &amp; Commitments (SA tab) yet — commit ticks appear once they’re filled in and synced.</p> : null}
+      {!hasCommits ? <p className="cap sap-note">No {month} order commitments in Targets &amp; Commitments (SA tab) yet — commit ticks appear once they’re filled in and synced.</p> : null}
 
-      <div className="sap-chart" role="list">
-        {rows.map(r => {
-          const op = pct(r.orders, r.orderCommit)
-          const sp = pct(r.sales, r.salesCommit)
-          const tip = [
-            `${r.sa}`,
-            `${month} orders: ${r.orders}${r.orderCommit != null ? ` / ${r.orderCommit} commit (${op}%)` : ''}`,
-            `${month} sales: ${r.sales ?? '—'}${r.salesCommit != null ? ` / ${r.salesCommit} commit (${sp}%)` : ''}`,
-            `Open bookings: ${r.open}`,
-          ].join('\n')
+      <div className="sapc" role="list">
+        {sorted.map(r => {
+          const p = pct(r.orders, r.orderCommit)
+          const tip = `${r.sa}: ${r.orders} ${month} orders${r.orderCommit != null ? ` / ${r.orderCommit} commit (${p}%)` : ''}`
           return (
-            <div className="sap-row" role="listitem" key={r.sa} title={tip} aria-label={tip.replace(/\n/g, ', ')} tabIndex={0}>
-              <span className="sap-name">{r.sa}</span>
-              <div className="sap-bars">
-                <div className="sap-track">
-                  <span className="sap-bar s1" style={{ width: w(r.orders) }} />
-                  <span className="sap-val">{r.orders}{op != null ? <em className={op < 100 ? 'pct-behind' : 'pct-ok'}> {op}%</em> : null}</span>
-                  {r.orderCommit != null ? <span className="sap-tick" style={{ left: w(r.orderCommit) }} /> : null}
-                </div>
-                <div className="sap-track">
-                  <span className="sap-bar s2" style={{ width: w(r.sales ?? 0) }} />
-                  <span className="sap-val">{r.sales ?? '—'}{sp != null ? <em className={sp < 100 ? 'pct-behind' : 'pct-ok'}> {sp}%</em> : null}</span>
-                  {r.salesCommit != null ? <span className="sap-tick" style={{ left: w(r.salesCommit) }} /> : null}
-                </div>
-              </div>
-              <span className="sap-open">{r.open} open</span>
+            <div className="sapc-col" role="listitem" key={r.sa} title={tip} aria-label={tip} tabIndex={0}>
+              <span className="sapc-plot">
+                <span className="sapc-bar" style={{ height: h(r.orders) }}>
+                  <span className="sapc-val">{r.orders}</span>
+                </span>
+                {r.orderCommit != null ? <span className="sapc-tick" style={{ bottom: h(r.orderCommit) }} /> : null}
+              </span>
+              <span className="sapc-name">{r.sa}</span>
+              {p != null ? <span className={`sapc-pct ${p < 100 ? 'pct-behind' : 'pct-ok'}`}>{p}%</span> : null}
             </div>
           )
         })}
@@ -59,34 +48,21 @@ export default function SaPerfChart({ rows, month, model }: { rows: SaPerf[]; mo
       <details className="sap-table">
         <summary>Show as table</summary>
         <table className="tbl sa-perf-tbl">
-          <thead>
-            <tr>
-              <th>SA</th><th>{month} orders</th><th>Order commit</th><th>%</th>
-              <th>{month} sales</th><th>Sales commit</th><th>%</th><th>Open bookings</th>
-            </tr>
-          </thead>
+          <thead><tr><th>SA</th><th>{month} orders</th><th>Order commit</th><th>%</th></tr></thead>
           <tbody>
-            {rows.map(p => (
-              <tr key={p.sa}>
-                <td data-label="SA"><b>{p.sa}</b></td>
-                <td data-label={`${month} orders`}>{p.orders}</td>
-                <td data-label="Order commit">{p.orderCommit ?? '—'}</td>
-                <td data-label="Orders %">{pct(p.orders, p.orderCommit) ?? '—'}{pct(p.orders, p.orderCommit) != null ? '%' : ''}</td>
-                <td data-label={`${month} sales`}>{p.sales ?? '—'}</td>
-                <td data-label="Sales commit">{p.salesCommit ?? '—'}</td>
-                <td data-label="Sales %">{pct(p.sales, p.salesCommit) ?? '—'}{pct(p.sales, p.salesCommit) != null ? '%' : ''}</td>
-                <td data-label="Open bookings">{p.open}</td>
+            {sorted.map(r => (
+              <tr key={r.sa}>
+                <td data-label="SA"><b>{r.sa}</b></td>
+                <td data-label={`${month} orders`}>{r.orders}</td>
+                <td data-label="Order commit">{r.orderCommit ?? '—'}</td>
+                <td data-label="%">{pct(r.orders, r.orderCommit) != null ? `${pct(r.orders, r.orderCommit)}%` : '—'}</td>
               </tr>
             ))}
             <tr className="sa-perf-total">
               <td data-label="SA"><b>Total</b></td>
-              <td data-label={`${month} orders`}><b>{total(p => p.orders)}</b></td>
-              <td data-label="Order commit"><b>{total(p => p.orderCommit) || '—'}</b></td>
-              <td data-label="Orders %">{pct(total(p => p.orders), total(p => p.orderCommit)) ?? '—'}</td>
-              <td data-label={`${month} sales`}><b>{total(p => p.sales)}</b></td>
-              <td data-label="Sales commit"><b>{total(p => p.salesCommit) || '—'}</b></td>
-              <td data-label="Sales %">{pct(total(p => p.sales), total(p => p.salesCommit)) ?? '—'}</td>
-              <td data-label="Open bookings"><b>{total(p => p.open)}</b></td>
+              <td data-label={`${month} orders`}><b>{total}</b></td>
+              <td data-label="Order commit"><b>{totalCommit || '—'}</b></td>
+              <td data-label="%">{pct(total, totalCommit) != null ? `${pct(total, totalCommit)}%` : '—'}</td>
             </tr>
           </tbody>
         </table>

@@ -7,7 +7,7 @@
 // Status (Pending / Tagged / Registered) is tagged by Owner/Manager; Order Type + Tgt Reg come from the SA.
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
-import { advisorUnlinked, dateKL, fmtDate, getOrders, type OrderRow } from '@/lib/dealer/data'
+import { advisorUnlinked, dateKL, fmtDate, getOrders, getRegistrations, type OrderReg, type OrderRow } from '@/lib/dealer/data'
 import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
@@ -19,6 +19,7 @@ import OrderInputCell from '@/app/_components/OrderInputCell'
 import { getStockList } from '@/lib/dealer/stock-list'
 import { saCommitments } from '@/lib/sa'
 import SaPerfChart, { type SaPerf } from '@/app/_components/SaPerfChart'
+import OrderFilters, { type FilterOption } from '@/app/_components/OrderFilters'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,9 +33,9 @@ const FLAGS: Array<[keyof OrderRow, string]> = [
 ]
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export default async function Orders({ searchParams }: { searchParams: Promise<{ model?: string }> }) {
+export default async function Orders({ searchParams }: { searchParams: Promise<{ model?: string; code?: string; sa?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
-  const { model: m } = await searchParams
+  const { model: m, code: codeParam, sa: saParam } = await searchParams
   const model: ModelGroup | null = isModelGroup(m) ? m : null
   const unlinked = advisorUnlinked(user)
   const isAdvisor = user.role === 'advisor'
@@ -84,23 +85,36 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   // Owner view: one list, oldest booking first (rows come from getOrders already sorted by RCO date ↑).
   const byDate = [...rows].sort((a, b) => (a.rco_date ?? '9999').localeCompare(b.rco_date ?? '9999') || a.rco_no.localeCompare(b.rco_no))
 
-  // SA performance this month: bookings taken MTD (follows the model filter, adds up to the MTD card)
-  // vs their order commitment, plus sales (invoiced) MTD vs sales commitment — from Targets & Commitments › SA.
+  // SA performance this month: bookings taken MTD per SA (follows the model filter, adds up to
+  // the MTD card) vs their order commitment from Targets & Commitments › SA.
   const perf = new Map<string, SaPerf>()
   const perfOf = (sa: string) => {
     let p = perf.get(sa)
-    if (!p) perf.set(sa, (p = { sa, orders: 0, orderCommit: null, sales: null, salesCommit: null, open: 0 }))
+    if (!p) perf.set(sa, (p = { sa, orders: 0, orderCommit: null }))
     return p
   }
-  for (const r of commits?.rows ?? []) {
-    const p = perfOf(r.short)
-    p.orderCommit = r.orderCommitMtd
-    p.sales = r.salesMtd
-    p.salesCommit = r.commitMtd
-  }
+  for (const r of commits?.rows ?? []) perfOf(r.short).orderCommit = r.orderCommitMtd
   for (const o of mtd) perfOf(adv.short(o.advisor_name)).orders++
-  for (const o of rows) perfOf(adv.short(o.advisor_name)).open++
-  const saPerf = [...perf.values()].sort((a, b) => b.orders - a.orders || (b.sales ?? 0) - (a.sales ?? 0) || a.sa.localeCompare(b.sa))
+  const saPerf = [...perf.values()]
+
+  // Quick filters for the bookings list (Model via the pills/dropdown, then Model Code + SA).
+  const tally = (vals: string[]) => {
+    const c = new Map<string, number>()
+    for (const v of vals) c.set(v, (c.get(v) ?? 0) + 1)
+    return [...c.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([value, count]): FilterOption => ({ value, label: value, count }))
+  }
+  const modelOpts: FilterOption[] = Object.entries(counts).filter(([, n]) => n > 0).map(([g, n]) => ({ value: g, label: g, count: n }))
+  const codeOpts = tally(rows.map(o => o.model_code ?? '—'))
+  const saOpts = tally(rows.map(o => adv.short(o.advisor_name)))
+  const code = codeParam && codeOpts.some(o => o.value === codeParam) ? codeParam : null
+  const sa = saParam && saOpts.some(o => o.value === saParam) ? saParam : null
+  const listed = byDate.filter(o => (!code || (o.model_code ?? '—') === code) && (!sa || adv.short(o.advisor_name) === sa))
+
+  // Registered? — sales register (reg no. / date) by RCO# or matched chassis, else Toyota's JPJ flag.
+  const regs: Map<string, OrderReg> = isAdvisor
+    ? new Map()
+    : await getRegistrations(rows.map(o => ({ rco_no: o.rco_no, chassis: carOf(o)?.chassis ?? null }))).catch(() => new Map<string, OrderReg>())
+  const regOf = (o: OrderRow): OrderReg | null => regs.get(o.rco_no) ?? (o.jpj_reg ? { source: 'jpj', reg_no: null, reg_date: null } : null)
 
   const matched = rows.filter(o => (isAdvisor ? !!o.matched_chassis : !!carOf(o))).length
   const aged = rows.filter(o => (o.aging ?? 0) > AGED).length
@@ -152,6 +166,12 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
               <td data-label="Date Attached">{o.lou ? fmtDate(dateKL(o.lou.created_at)) : <span className="muted">—</span>}</td>
               <td data-label="Status">
                 <OrderInputCell rcoNo={o.rco_no} field="order_status" value={o.input.order_status} editable={canTagStatus} />
+                {(() => {
+                  const reg = regOf(o)
+                  if (!reg) return null
+                  const label = reg.source === 'jpj' ? 'JPJ registered (Toyota)' : `Registered${reg.reg_no ? ` · ${reg.reg_no}` : ''}${reg.reg_date ? ` · ${fmtDate(reg.reg_date)}` : ''}`
+                  return <span className={`reg-check${o.input.order_status === 'registered' ? '' : ' todo'}`} title={o.input.order_status === 'registered' ? label : `${label} — tag Status as Registered`}>✓ {label}</span>
+                })()}
               </td>
               <td data-label="Matched Chassis/Seq#">
                 {car ? (
@@ -251,8 +271,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         </>
       ) : (
         <>
-          <p className="rowlabel" style={{ marginTop: 28 }}>All open bookings — oldest first ({byDate.length})</p>
-          {byDate.length ? render(byDate) : <div className="empty">No open bookings{model ? ` for ${model}` : ''}.</div>}
+          <p className="rowlabel" style={{ marginTop: 28 }}>All open bookings — oldest first ({listed.length}{listed.length !== byDate.length ? ` of ${byDate.length}` : ''})</p>
+          <OrderFilters models={modelOpts} codes={codeOpts} sas={saOpts} />
+          {listed.length ? render(listed) : <div className="empty">No open bookings match these filters.</div>}
         </>
       )}
     </>
