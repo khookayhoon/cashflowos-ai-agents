@@ -7,7 +7,7 @@
 // Status (Pending / Tagged / Registered) is tagged by Owner/Manager; Order Type + Tgt Reg come from the SA.
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
-import { advisorUnlinked, dateKL, fmtDate, getFinanceCodes, getOrders, type OrderRow } from '@/lib/dealer/data'
+import { advisorUnlinked, dateKL, fmtDate, getOrders, type OrderRow } from '@/lib/dealer/data'
 import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
@@ -16,7 +16,6 @@ import ProofUpload from '@/app/_components/ProofUpload'
 import { ProofLinks } from '@/app/_components/ProofReview'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import OrderInputCell from '@/app/_components/OrderInputCell'
-import LouUpload from '@/app/_components/LouUpload'
 import { getStockList } from '@/lib/dealer/stock-list'
 import { saCommitments } from '@/lib/sa'
 import SaPerfChart, { type SaPerf } from '@/app/_components/SaPerfChart'
@@ -50,7 +49,6 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       return null
     }),
   ])
-  const finances = isAdvisor ? [] : await getFinanceCodes().catch(() => [] as string[])
   const commits = isAdvisor
     ? null
     : await saCommitments().catch(e => {
@@ -135,6 +133,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
               <td data-label="Order Type">
                 <OrderInputCell rcoNo={o.rco_no} field="payment_type" value={o.input.payment_type} editable={false} />
               </td>
+              {/* Owner/Manager only look at the LoU here — the SA attaches it from the Advisor view. */}
               <td data-label="LoU">
                 <div className="dt-proofs">
                   {o.lou ? (
@@ -148,9 +147,6 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                   ) : (
                     <span className="muted">—</span>
                   )}
-                  {canUpload && o.input.payment_type !== 'cash' && o.input.payment_type !== 'po' ? (
-                    <LouUpload rcoNo={o.rco_no} finances={finances} replace={!!o.lou} />
-                  ) : null}
                 </div>
               </td>
               <td data-label="Date Attached">{o.lou ? fmtDate(dateKL(o.lou.created_at)) : <span className="muted">—</span>}</td>

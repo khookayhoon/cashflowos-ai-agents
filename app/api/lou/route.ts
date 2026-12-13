@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { getCurrentUser, logActivity } from '@/lib/auth'
 import { supabase, supabaseLong } from '@/lib/supabase'
-import { can } from '@/lib/roles'
 import { advisorOwns } from '@/lib/dealer/data'
 
 // Attach a Letter of Undertaking (LoU) to a loan booking (RCO): finance company + PDF/JPG.
-// Advisors: only their own bookings (checked here). Owner / Manager / Executive: any booking.
+// Only the SA attaches it, and only to their own bookings (checked here).
+// Owner / Manager / Executive only view LoUs — they don't attach on an advisor's behalf.
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
@@ -20,7 +20,7 @@ const str = (v: FormDataEntryValue | null) => (typeof v === 'string' ? v.trim() 
 export async function POST(req: Request) {
   const user = await getCurrentUser()
   if (!user) return fail('Please log in again.', 401)
-  if (!can.uploadProof(user.role)) return fail("You don't have permission to attach an LoU.", 403)
+  if (user.role !== 'advisor') return fail('Only the SA attaches the LoU for their own booking.', 403)
 
   let form: FormData
   try {
@@ -43,10 +43,8 @@ export async function POST(req: Request) {
 
   const { data: order } = await supabase.from('dealer_orders').select('rco_no').eq('rco_no', rco_no).eq('active', true).maybeSingle()
   if (!order) return fail('That booking is no longer open — refresh the page.')
-  if (!can.seeAllDealerData(user.role)) {
-    if (!user.advisor_name) return fail("Your account isn't linked to an advisor name yet — ask the Owner/Manager (Team & Access).", 403)
-    if (!(await advisorOwns(user, { rco_no }))) return fail('You can only attach an LoU to your own bookings.', 403)
-  }
+  if (!user.advisor_name) return fail("Your account isn't linked to an advisor name yet — ask the Owner/Manager (Team & Access).", 403)
+  if (!(await advisorOwns(user, { rco_no }))) return fail('You can only attach an LoU to your own bookings.', 403)
 
   const file_path = `lou/${crypto.randomUUID()}.${TYPES[mime]}`
   const up = await supabaseLong.storage.from('vault').upload(file_path, Buffer.from(await file.arrayBuffer()), { contentType: mime, upsert: false })
