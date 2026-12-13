@@ -153,6 +153,13 @@ export function summarizeResult(result: any): string {
     const noun = result.category === 'task' ? 'task' : result.category === 'lead' ? 'lead' : result.category === 'cash_in' ? 'income' : 'record'
     return `✅ Added ${noun}: ${result.title}${result.record_id ? ` (#${result.record_id})` : ''}`
   }
+  if (result.kind === 'followup') {
+    const esc = (s: string) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return `✅ Added ${result.tasks} task${result.tasks === 1 ? '' : 's'} for ${esc(result.advisor)} · not flagged again until ${result.until}.
+
+📝 <b>WhatsApp draft — copy &amp; forward (nothing was sent):</b>
+<pre>${esc(result.draft)}</pre>`
+  }
   if (result.kind === 'record_updated') {
     return `✅ Updated ${result.title} → ${result.status}${result.record_id ? ` (#${result.record_id})` : ''}`
   }

@@ -13,6 +13,9 @@ import { rm } from './records'
 // Agents whose actions move or record money.
 const MONEY_AGENTS = new Set(['vault', 'expense', 'log-cash-in', 'mark-paid'])
 
+// Agents only an Owner or Manager may decide (the owner's rule for Booking Follow-up).
+const OWNER_MANAGER_AGENTS = new Set(['booking-followup'])
+
 export type Decision = { ok: true } | { ok: false; reason: string }
 
 export async function actionAmount(row: { agent_key: string; payload: any }): Promise<number | null> {
@@ -30,6 +33,7 @@ export async function actionAmount(row: { agent_key: string; payload: any }): Pr
 
 export async function canDecide(role: Role, row: { agent_key: string; payload: any }): Promise<Decision> {
   if (can.approveAnyAmount(role)) return { ok: true }
+  if (OWNER_MANAGER_AGENTS.has(row.agent_key)) return { ok: false, reason: 'Only an Owner or Manager can decide booking follow-ups.' }
   if (!can.approve(role)) return { ok: false, reason: "You don't have permission to approve actions." }
   if (!MONEY_AGENTS.has(row.agent_key)) return { ok: true }
   const amount = await actionAmount(row)

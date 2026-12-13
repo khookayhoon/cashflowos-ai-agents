@@ -432,6 +432,7 @@ const STM_COLS: ColSpec[] = [
   { key: 'trade_in', names: ['Trade-In'] },
   { key: 'jpj_reg', names: ['JPJ Reg'] },
   { key: 'rco_aging_days', names: ['RCO Aging'] },
+  { key: 'match_aging_days', names: ['Match Aging'] },
 ]
 
 export function parseStm(buf: Bin): DealerOrder[] {
@@ -464,6 +465,7 @@ export function parseStm(buf: Bin): DealerOrder[] {
       jpj_reg: toBool(g('jpj_reg')),
       di_date: toDate(g('di_date')),
       rco_aging_days: toDays(g('rco_aging_days')),
+      match_aging_days: chassis ? toDays(g('match_aging_days')) : null,
     })
   }
   return dedupe(out, (r) => r.rco_no)

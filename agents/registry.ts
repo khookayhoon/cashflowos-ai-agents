@@ -22,6 +22,12 @@ export type AgentMeta = {
 export const AGENTS: AgentMeta[] = [
   // ---- Ships wired ----
   {
+    key: 'booking-followup',
+    label: 'Booking Follow-up',
+    emoji: '📋',
+    autonomyNote: 'Type /followup on Telegram. 🟢 reads bookings & stock and lists what to chase · 🟡 adds advisor tasks + a WhatsApp draft + 7-day snooze only after Owner/Manager YES · 🔴 never messages anyone, changes bookings or money.',
+  },
+  {
     key: 'vault',
     label: 'The Vault',
     emoji: '📸',
@@ -256,6 +262,8 @@ async function draftOnly(agentKey: string, payload: any): Promise<any> {
 }
 
 export const EXECUTORS: Record<string, Executor> = {
+  // Booking Follow-up (🟡 Owner/Manager YES): tasks for the advisor + snooze; returns a draft. Sends nothing.
+  'booking-followup': async (p) => { const { applyFollowup } = await import('@/lib/followup'); const r = await applyFollowup(p); await logRun('booking-followup', 'ok', { advisor: r.advisor, tasks: r.tasks }); return r },
   // The two that write money/docs (Vault = the photo pipeline, Expense = its
   // threshold specialisation). Both file into the ONE records table.
   vault: (p) => fileReceipt('vault', p),

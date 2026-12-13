@@ -12,6 +12,7 @@ import {
 import { loadTurns, appendTurn, bumpDailyCounter } from '@/lib/bot-memory'
 import { getRecords, rm, todayISO } from '@/lib/records'
 import { claim, executeClaimed, summarizeResult, undoAction, runAutopilot, proposeAndNotify } from '@/lib/actions'
+import { findFollowups, cardFor, payloadFor, idempotencyKeyFor, RULES } from '@/lib/followup'
 import { readImage, type VisionResult } from '@/lib/vision'
 import { BOT_TOOLS, runBotTool } from '@/lib/bot-tools'
 import { BOT_ACTION_TOOLS, ACTION_TOOL_NAMES, runBotAction } from '@/lib/bot-actions'
@@ -72,6 +73,8 @@ const HELP_CARD =
   `🚨 <b>Triage</b> — "what needs my attention today?"\n\n` +
   `I can also <b>DO</b> things — "log RM45 Grab", "add task chase supplier Friday", ` +
   `"add lead Angela 8000", "mark ABC invoice paid", "move Koochester to appointment".\n` +
+  `📋 <b>/followup</b> — bookings to chase, one card per advisor (<code>/followup Paris</code> for one SA).
+` +
   `Small stuff I just do (reply <code>/undo-&lt;id&gt;</code> to reverse). Money stuff I propose ` +
   `and YOU tap ✅ Approve. I never message your customers.`
 
@@ -242,6 +245,15 @@ async function handleMessage(msg: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
+  // /followup [SA] — Booking Follow-up agent: one 🟡 card per advisor (Owner/Manager approve).
+  const fu = text.match(/^\/follow-?up(?:@\w+)?\s*(.*)$/i)
+  if (fu) {
+    const who = fu[1].trim() || null
+    await sendMessage(chatId, `📋 Checking bookings${who ? ` for <b>${who.replace(/[<>&]/g, '')}</b>` : ''}…`)
+    after(() => runFollowup(chatId, who).catch(e => console.error('[KKH] followup threw:', e)))
+    return Response.json({ ok: true })
+  }
+
   // /<agent-key> — call ONE robot by name, on demand. Runs the exact same check()
   // the morning cron runs, so the buttons show up now instead of tomorrow 9am.
   // (/start, /help and /undo are matched above, so they never reach this.)
@@ -281,6 +293,25 @@ async function handleMessage(msg: any): Promise<Response> {
 // so calling it twice in a day can't create the same proposal twice. Runs inside
 // after(), so Telegram already got its 200.
 // ============================================================
+// 📋 Booking Follow-up: read-only scan (🟢), then one approval card per advisor (🟡).
+async function runFollowup(chatId: number, who: string | null): Promise<void> {
+  const groups = await findFollowups(who)
+  if (!groups.length) {
+    await sendMessage(chatId, who ? `✅ Nothing to chase for ${who.replace(/[<>&]/g, '')} right now.` : '✅ All clear — no bookings need follow-up right now.')
+    return
+  }
+  const n = groups.reduce((s, g) => s + g.items.length, 0)
+  const zero = groups.filter(g => g.saZero).length
+  await sendMessage(chatId, `📋 <b>${n} booking${n === 1 ? '' : 's'} to chase</b> across ${groups.length} advisor${groups.length === 1 ? '' : 's'}${zero ? ` · ${zero} with no orders yet this month` : ''}.
+Rules: no car after ${RULES.noCarDays}d · showroom unregistered after ${RULES.notRegisteredDays}d · loan pending after ${RULES.loanPendingDays}d.`)
+  let dup = 0
+  for (const g of groups) {
+    const row = await proposeAndNotify({ agentKey: 'booking-followup', idempotencyKey: idempotencyKeyFor(g), payload: payloadFor(g), chatId, text: cardFor(g), expiresInH: 72 })
+    if (!row) dup++
+  }
+  if (dup) await sendMessage(chatId, `(${dup} card${dup === 1 ? ' was' : 's were'} already sent today with the same bookings — see the Approvals tab.)`)
+}
+
 async function runAgentNow(
   agent: (typeof SCHEDULED)[number],
   chatId: number,

@@ -43,6 +43,7 @@ export type DealerOrder = {
   jpj_reg: boolean | null
   di_date: string | null
   rco_aging_days: number | null
+  match_aging_days: number | null // days since a chassis was matched (STM "Match Aging")
 }
 
 export type DealerStock = {
