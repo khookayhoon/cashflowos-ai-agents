@@ -22,7 +22,7 @@ export const ROLE_BLURB: Record<Role, string> = {
   manager: 'Everything, including Team & Access (can’t change Owners).',
   executive: `All tabs except Team & Access + approve money actions up to RM ${EXEC_APPROVAL_LIMIT}`,
   advisor: 'Dashboard (funnel only), Leads, Customers, Tasks, own Orders & Sales, all Stock; uploads payment proofs',
-  admin: 'Sales + Cash In; checks bank/card transactions and marks payment proofs received',
+  admin: 'Sales + Cash In + Advisor KPIs; checks bank/card transactions and marks payment proofs received',
 }
 
 const ALL: Role[] = ['owner', 'manager', 'executive', 'advisor', 'admin']
@@ -52,6 +52,7 @@ const PAGE_ACCESS: Record<string, Role[]> = {
   '/employees': OME,
   '/admin': OM,
   '/targets': OM,
+  '/advisor-kpis': ['owner', 'manager', 'admin'],
 }
 
 export function canOpen(role: Role, pathname: string): boolean {

@@ -1,6 +1,7 @@
 // 🧑‍💼 The Advisor's Dashboard (role = advisor, linked to an advisor name).
 // Five blocks, top to bottom:
-//   ① My month scorecard — sales / orders vs commitment, YTD %, productivity, leads keyed in vs target
+//   ① My scorecard — YTD row then MTD row: sales vs target (cars/month × months), TSS vs 15% of sales,
+//      SSI Outlet / SSI SA / NPS, 1st & Sub Year renewals vs target, Toyota MyApps vs target (+ leads keyed in, MTD)
 //   ② My car-sales pipeline (the same funnel management sees, limited to me)
 //   ③ My to-do today — bookings with no Order Type / LoU / car, bank disbursements waiting on my proof
 //   ④ My follow-ups — my leads + my items (tasks, TSS, SSI & NPS, insurance, activities) due today or overdue
@@ -15,6 +16,8 @@ import { getOrders, getSales, todayKL, fmtDate } from '@/lib/dealer/data'
 import { saCommitments } from '@/lib/sa'
 import { getLeadTargets, isMyLead, isOpenLead, createdMonthMY, LEAD_SOURCES } from '@/lib/leads'
 import { MONTHS } from '@/lib/kpi-defs'
+import { getSaKpi, rollup } from '@/lib/sa-kpi'
+import { TSS_SHARE } from '@/lib/sa-kpi-defs'
 import FunnelBar from './FunnelBar'
 import Stat from './Stat'
 import AddLeadForm from './AddLeadForm'
@@ -30,7 +33,29 @@ const FOLLOW_CATS: Record<string, { label: string; href: string }> = {
 const DONE = ['done', 'closed', 'completed', 'renewed', 'lost']
 
 const of = (a: number, b: number | null | undefined) => `${a} / ${b ?? '—'}`
-const pct = (a: number, b: number | null | undefined) => (b ? Math.round((a / b) * 100) : null)
+const r1 = (n: number) => Math.round(n * 10) / 10
+const show = (n: number | null) => (n == null ? '—' : String(n))
+
+// One scorecard row (YTD or MTD). `vs` cards turn amber when actual < target.
+type Card = { label: string; actual: number | null; target?: number | null; vs: boolean; href?: string }
+function ScoreRow({ title, cards }: { title: string; cards: Card[] }) {
+  return (
+    <>
+      <p className="rowlabel">{title}</p>
+      <div className="grid">
+        {cards.map(c => (
+          <Stat
+            key={c.label}
+            label={c.label}
+            value={c.vs ? `${show(c.actual)} / ${show(c.target ?? null)}` : show(c.actual)}
+            yes={c.vs && c.actual != null && c.target != null && c.actual < c.target}
+            href={c.href}
+          />
+        ))}
+      </div>
+    </>
+  )
+}
 
 // previewOf: set when an Owner / Manager is viewing as this advisor (read-only — no Add-a-lead form).
 export default async function AdvisorDashboard({ user, previewOf }: { user: SessionUser; previewOf?: string }) {
@@ -40,13 +65,14 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
   const adv = await getAdvisors()
   const me = adv.short(user.advisor_name)
 
-  const [funnel, sa, orders, sales, records, leadTargets] = await Promise.all([
+  const [funnel, sa, orders, sales, records, leadTargets, kpi] = await Promise.all([
     getCarFunnel(user.advisor_name),
     saCommitments(null).catch(() => null),
     getOrders(user).catch(() => []),
     getSales(user).catch(() => []),
     getRecords(),
     getLeadTargets(year, month),
+    getSaKpi(year, me),
   ])
 
   // ① scorecard
@@ -55,7 +81,24 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
   const leadsThisMonth = myLeads.filter(r => createdMonthMY(r) === ym).length
   const leadTarget = leadTargets.get(me.toUpperCase()) ?? null
   const leadsShort = leadTarget != null && leadsThisMonth < leadTarget
-  const salesPct = mine ? pct(mine.salesMtd, mine.commitMtd) : null
+  const perMonth = mine?.productivityTarget ?? null // e.g. 4.5 cars / month
+  const ytdM = (m: number) => m <= month
+  const mtdM = (m: number) => m === month
+  const cardsFor = (period: 'YTD' | 'MTD', inPeriod: (m: number) => boolean, carSales: number | null, carTarget: number | null): Card[] => [
+    { label: `${period} Sales / target`, actual: carSales, target: carTarget, vs: true, href: '/sales' },
+    { label: `${period} TSS / target (15%)`, actual: rollup(kpi, 'tss', inPeriod), target: carSales == null ? null : r1(carSales * TSS_SHARE), vs: true },
+    { label: `${period} SSI Outlet`, actual: rollup(kpi, 'ssi_outlet', inPeriod), vs: false },
+    { label: `${period} SSI SA`, actual: rollup(kpi, 'ssi_sa', inPeriod), vs: false },
+    { label: `${period} NPS`, actual: rollup(kpi, 'nps', inPeriod), vs: false },
+    { label: `${period} 1st Yr renewal / target`, actual: rollup(kpi, 'ins_1st', inPeriod), target: rollup(kpi, 'ins_1st_target', inPeriod), vs: true },
+    { label: `${period} Sub Yr renewal / target`, actual: rollup(kpi, 'ins_sub', inPeriod), target: rollup(kpi, 'ins_sub_target', inPeriod), vs: true },
+    { label: `${period} Toyota MyApps / target`, actual: rollup(kpi, 'myapps', inPeriod), target: rollup(kpi, 'myapps_target', inPeriod), vs: true },
+  ]
+  const ytdCards = cardsFor('YTD', ytdM, mine?.salesYtd ?? null, perMonth == null ? null : r1(perMonth * month))
+  const mtdCards = [
+    ...cardsFor('MTD', mtdM, mine?.salesMtd ?? null, perMonth),
+    { label: 'Leads keyed in / target', actual: leadsThisMonth, target: leadTarget, vs: true, href: '/leads' },
+  ]
 
   // ③ to-do
   const noType = orders.filter(o => !o.input.payment_type)
@@ -93,15 +136,9 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
       <h1 className="ph">My Dashboard</h1>
       <p className="cap">Hi {user.name.split(' ')[0]} — your month, your pipeline, and what to do today.</p>
 
-      {/* ① My month scorecard */}
-      <p className="rowlabel">My {MONTHS[month - 1]} scorecard</p>
-      <div className="grid">
-        <Stat label={`Sales / commitment${salesPct != null ? ` (${salesPct}%)` : ''}`} value={mine ? of(mine.salesMtd, mine.commitMtd) : '—'} yes={salesPct != null && salesPct < 100} href="/sales" />
-        <Stat label="Bookings / order commit" value={mine ? of(mine.ordersMtd, mine.orderCommitMtd) : '—'} href="/orders" />
-        <Stat label="Year to date %" value={mine?.pctYtd != null ? `${mine.pctYtd}%` : '—'} yes={mine?.pctYtd != null && mine.pctYtd < 100} />
-        <Stat label="Cars / month vs target" value={mine ? of(mine.productivity, mine.productivityTarget) : '—'} yes={!!mine && mine.productivityTarget != null && mine.productivity < mine.productivityTarget} />
-        <Stat label="Leads keyed in / target" value={of(leadsThisMonth, leadTarget)} yes={leadsShort} href="/leads" />
-      </div>
+      {/* ① Scorecard — YTD, then MTD */}
+      <ScoreRow title={`My ${year} year to date (Jan–${MONTHS[month - 1]})`} cards={ytdCards} />
+      <ScoreRow title={`My ${MONTHS[month - 1]} month to date`} cards={mtdCards} />
       {leadTarget != null && leadsShort ? (
         <p className="cap" style={{ marginTop: -14 }}>
           <b>{leadTarget - leadsThisMonth}</b> more lead{leadTarget - leadsThisMonth === 1 ? '' : 's'} to key in this month.
