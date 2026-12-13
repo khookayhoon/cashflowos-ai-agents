@@ -178,7 +178,7 @@ async function jarvisNote(facts: unknown, today: string): Promise<string | null>
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY?.trim(), timeout: 15_000, maxRetries: 1 })
     const res = await anthropic.messages.create({
       model: 'claude-haiku-5-5',
-      max_tokens: 300,
+      max_tokens: 600,
       system,
       messages: [{ role: 'user', content: "Write today's focus note." }],
     })
