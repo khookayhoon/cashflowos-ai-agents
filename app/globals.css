@@ -431,3 +431,7 @@ code {
 .model-pill b { font-weight: 700; }
 .model-pill.on { background: var(--t-black); border-color: var(--t-black); color: var(--t-white); }
 .order-tabs { display: flex; gap: 6px; margin: 6px 0 12px; }
+.model-tbl tr.unknown td { color: var(--t-red); }
+.pct-behind { color: var(--t-red); font-weight: 600; }
+.pct-ok { color: var(--t-black); font-weight: 600; }
+.tbl tr.cur td { background: var(--clay-tint); }

@@ -2,6 +2,7 @@ import { getRecords, m, rm, type Rec } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
+import { getAdvisors } from '@/lib/advisors'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,11 +28,11 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   const ownOnly = !can.seeAllDealerData(user.role)
   const mine = (user.advisor_name ?? '').trim().toUpperCase()
 
-  const rows = await getRecords()
+  const [rows, adv] = await Promise.all([getRecords(), getAdvisors()])
   let customers = rows.filter(r => r.category === 'customer')
   if (ownOnly) customers = mine ? customers.filter(r => String(r.meta?.advisor ?? '').trim().toUpperCase() === mine) : []
   const needle = q.trim().toLowerCase()
-  if (needle) customers = customers.filter(r => [r.title, r.meta?.models, r.meta?.advisor].some(v => String(v ?? '').toLowerCase().includes(needle)))
+  if (needle) customers = customers.filter(r => [r.title, r.meta?.models, r.meta?.advisor, adv.short(r.meta?.advisor)].some(v => String(v ?? '').toLowerCase().includes(needle)))
 
   // Owing first, then most recent purchase.
   customers.sort((a, b) => owes(b) - owes(a) || String(b.meta?.last_touch ?? '').localeCompare(String(a.meta?.last_touch ?? '')))
@@ -81,7 +82,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
                     <td data-label="Customer">{r.title}</td>
                     <td data-label="Cars">{r.meta?.cars ?? '—'}</td>
                     <td data-label="Models">{m(r, 'models')}</td>
-                    {ownOnly ? null : <td data-label="Advisor">{m(r, 'advisor')}</td>}
+                    {ownOnly ? null : <td data-label="Advisor">{adv.short(r.meta?.advisor)}</td>}
                     <td data-label="Last purchase">{fmt(r.meta?.last_touch)}</td>
                     <td data-label="Owes">{owed > 0 ? <span className="pill overdue">{rm(owed)}</span> : <span className="pill paid">Nothing</span>}</td>
                     <td data-label="Next action">{m(r, 'next')}</td>

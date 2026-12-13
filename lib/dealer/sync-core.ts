@@ -10,10 +10,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm, parseStock, parseFdp } from './parse'
 import type { DealerFileKind, DealerSale } from './types'
 import { DISBURSEMENT_CUTOFF } from './types'
+import { detectRefKind, parseMasterReference, parseTargets } from './reference'
 
 export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?: string }
 export type SyncSummary = {
-  files: { name: string; kind: DealerFileKind | null; used: boolean; modifiedTime?: string }[]
+  files: { name: string; kind: string | null; used: boolean; modifiedTime?: string }[]
+  reference?: { advisors: number; models: number } 
+  targets?: { sa: number; outlet: number; oap: number }
   sales?: number
   orders?: { active: number; closed: number }
   stock?: { active: number; gone: number }
@@ -54,6 +57,24 @@ async function deactivateMissing(db: SupabaseClient, table: string, keyCol: stri
     if (error) throw new Error(`${table} deactivate: ${error.message}`)
   }
   return gone.length
+}
+
+// Delete rows whose key is no longer in the sheet (reference tables only).
+async function removeMissing(db: SupabaseClient, table: string, keyCol: string, keys: string[]) {
+  const existing = await selectAll<any>((a, b) => db.from(table).select(keyCol).order(keyCol).range(a, b))
+  const keep = new Set(keys)
+  const gone = existing.map(r => r[keyCol] as string).filter(k => !keep.has(k))
+  for (let i = 0; i < gone.length; i += 200) await db.from(table).delete().in(keyCol, gone.slice(i, i + 200))
+}
+async function removeMissingYear(db: SupabaseClient, table: string, year: number, cols: string[], keys: (string | number)[][]) {
+  const existing = await selectAll<any>((a, b) => db.from(table).select(cols.join(',')).eq('year', year).order(cols[0]).range(a, b))
+  const keep = new Set(keys.map(k => k.join('|')))
+  for (const row of existing) {
+    if (keep.has(cols.map(c => row[c]).join('|'))) continue
+    let q: any = db.from(table).delete().eq('year', year)
+    for (const c of cols) q = q.eq(c, row[c])
+    await q
+  }
 }
 
 const atNoonMY = (d: string | null) => (d ? `${d}T12:00:00+08:00` : nowISO())
@@ -122,17 +143,52 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
   try {
     // Newest file per kind wins.
     const pick = new Map<DealerFileKind, SyncFile>()
+    const refPick = new Map<string, SyncFile>()
     for (const f of files) {
+      const ref = detectRefKind(f.name)
+      if (ref) {
+        summary.files.push({ name: f.name, kind: ref, used: false, modifiedTime: f.modifiedTime })
+        const cur = refPick.get(ref)
+        if (!cur || String(f.modifiedTime ?? f.name) > String(cur.modifiedTime ?? cur.name)) refPick.set(ref, f)
+        continue
+      }
       const kind = detectKind(f.name)
       summary.files.push({ name: f.name, kind, used: false, modifiedTime: f.modifiedTime })
       if (!kind) continue
       const cur = pick.get(kind)
       if (!cur || String(f.modifiedTime ?? f.name) > String(cur.modifiedTime ?? cur.name)) pick.set(kind, f)
     }
-    for (const sf of summary.files) sf.used = !!sf.kind && pick.get(sf.kind)?.name === sf.name
+    for (const sf of summary.files) sf.used = !!sf.kind && ((pick.get(sf.kind as DealerFileKind) ?? refPick.get(sf.kind))?.name === sf.name)
     const ignored = summary.files.filter(f => !f.kind).map(f => f.name)
     if (ignored.length) summary.warnings.push(`Not recognised (skipped): ${ignored.join(', ')}`)
-    if (pick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK or FDPDetails).')
+    if (pick.size === 0 && refPick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK or FDPDetails).')
+
+    // ── Master Reference (advisors + model codes) — the sheet is the source of truth ──
+    const refFile = refPick.get('master_reference')
+    if (refFile) {
+      const ref = parseMasterReference(refFile.data)
+      await upsertAll(db, 'dealer_advisors', ref.advisors.map(a => ({ ...a, synced_at: nowISO() })), 'short_name')
+      await upsertAll(db, 'model_codes', ref.models.map(m => ({ ...m, synced_at: nowISO() })), 'model_code')
+      await removeMissing(db, 'dealer_advisors', 'short_name', ref.advisors.map(a => a.short_name))
+      await removeMissing(db, 'model_codes', 'model_code', ref.models.map(m => m.model_code))
+      summary.reference = { advisors: ref.advisors.length, models: ref.models.length }
+    }
+
+    // ── Targets & Commitments ──
+    const tgtFile = refPick.get('targets')
+    if (tgtFile) {
+      const t = parseTargets(tgtFile.data)
+      await upsertAll(db, 'sa_targets', t.sa.map(r => ({ ...r, synced_at: nowISO() })), 'year,month,short_name')
+      await upsertAll(db, 'outlet_targets', t.outlet.map(r => ({ ...r, synced_at: nowISO() })), 'year,month')
+      await upsertAll(db, 'oap_targets', t.oap.map(r => ({ ...r, synced_at: nowISO() })), 'year,model')
+      // rows removed from the sheet are removed here too (per year present in the sheet)
+      for (const year of new Set([...t.sa, ...t.outlet, ...t.oap].map(r => r.year))) {
+        await removeMissingYear(db, 'sa_targets', year, ['month', 'short_name'], t.sa.filter(r => r.year === year).map(r => [r.month, r.short_name]))
+        await removeMissingYear(db, 'outlet_targets', year, ['month'], t.outlet.filter(r => r.year === year).map(r => [r.month]))
+        await removeMissingYear(db, 'oap_targets', year, ['model'], t.oap.filter(r => r.year === year).map(r => [r.model]))
+      }
+      summary.targets = { sa: t.sa.length, outlet: t.outlet.length, oap: t.oap.length }
+    }
 
     // ── Sales → dealer_sales + Cash In + Customers ──
     const vsFile = pick.get('vehicle_sales')

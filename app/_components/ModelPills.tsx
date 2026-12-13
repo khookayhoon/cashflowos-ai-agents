@@ -1,7 +1,7 @@
 import Link from 'next/link'
-import { MODEL_GROUPS, type ModelGroup } from '@/lib/model-defs'
+import { ALL_GROUPS, type ModelGroup } from '@/lib/model-defs'
 
-// Filter bar: All · Vios · Yaris · Cross · Hilux · Veloz · Others, each with its count.
+// Filter bar: All · Vios · Cross · Yaris Cross · Hilux · Veloz · Yaris · Others (+ Unknown if any).
 // Keeps the page's other search params (e.g. month, q, type) when switching model.
 export default function ModelPills({
   path, counts, active, params = {},
@@ -13,15 +13,16 @@ export default function ModelPills({
     const qs = sp.toString()
     return qs ? `${path}?${qs}` : path
   }
-  const total = MODEL_GROUPS.reduce((s, g) => s + (counts[g] ?? 0), 0)
+  const total = ALL_GROUPS.reduce((s, g) => s + (counts[g] ?? 0), 0)
+  const shown = ALL_GROUPS.filter(g => g !== 'Unknown' || (counts[g] ?? 0) > 0)
   return (
     <nav className="model-pills" aria-label="Filter by model">
       <Link href={href(null)} className={`model-pill${active ? '' : ' on'}`}>All <b>{total}</b></Link>
-      {MODEL_GROUPS.map(g => (
+      {shown.map(g => (
         <Link key={g} href={href(g)} className={`model-pill${active === g ? ' on' : ''}`}>{g} <b>{counts[g] ?? 0}</b></Link>
       ))}
     </nav>
   )
 }
 
-export const emptyCounts = (): Record<ModelGroup, number> => Object.fromEntries(MODEL_GROUPS.map(g => [g, 0])) as Record<ModelGroup, number>
+export const emptyCounts = (): Record<ModelGroup, number> => Object.fromEntries(ALL_GROUPS.map(g => [g, 0])) as Record<ModelGroup, number>

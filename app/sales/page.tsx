@@ -21,6 +21,7 @@ import ProofUpload from '@/app/_components/ProofUpload'
 import ProofReview, { ProofLinks } from '@/app/_components/ProofReview'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import { getModelGroupMap } from '@/lib/models'
+import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 
 export const dynamic = 'force-dynamic'
@@ -37,7 +38,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
 
   const unlinked = advisorUnlinked(user)
   const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
-  const [all, pending, groupMap] = await Promise.all([getSales(user), getPendingProofs(user), getModelGroupMap()])
+  const [all, pending, groupMap, adv] = await Promise.all([getSales(user), getPendingProofs(user), getModelGroupMap(), getAdvisors()])
 
   const today = todayKL()
   const year = today.slice(0, 4)
@@ -180,7 +181,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
                   <td data-label="Colour">{s.colour ?? '—'}</td>
                   <td data-label="Reg no">{s.reg_no ?? '—'}</td>
                   <td data-label="Customer">{s.customer_name ?? '—'}</td>
-                  <td data-label="Advisor">{s.advisor_name ?? '—'}</td>
+                  <td data-label="Advisor">{adv.short(s.advisor_name, s.advisor_code)}</td>
                   <td data-label="Bank">{s.financed ? s.bank_code ?? 'Loan' : 'Cash'}</td>
                   <td data-label="Disbursement">
                     <span className={`pill ${PILL[s.disbursement]}`}>{DISBURSEMENT_LABEL[s.disbursement]}</span>

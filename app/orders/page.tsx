@@ -6,6 +6,7 @@ import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
 import { advisorUnlinked, fmtDate, getOrders, type OrderRow } from '@/lib/dealer/data'
 import { getModelGroupMap } from '@/lib/models'
+import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 import Stat from '@/app/_components/Stat'
 import ProofUpload from '@/app/_components/ProofUpload'
@@ -29,7 +30,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const { model: m } = await searchParams
   const model: ModelGroup | null = isModelGroup(m) ? m : null
   const unlinked = advisorUnlinked(user)
-  const [all, groupMap] = await Promise.all([getOrders(user), getModelGroupMap()])
+  const [all, groupMap, adv] = await Promise.all([getOrders(user), getModelGroupMap(), getAdvisors()])
 
   const monthStart = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7) + '-01'
   const monthName = MONTHS[Number(monthStart.slice(5, 7)) - 1]
@@ -65,7 +66,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
               <td data-label="Colour">{o.ext_colour ?? '—'}</td>
               <td data-label="Matched car">{o.matched_chassis ?? <span className="muted">Not matched</span>}</td>
               <td data-label="Customer">{o.customer_name ?? '—'}</td>
-              <td data-label="Advisor">{o.advisor_name ?? '—'}</td>
+              <td data-label="Advisor">{adv.short(o.advisor_name)}</td>
               <td data-label="Status">{o.order_status ? <span className="pill">{o.order_status}</span> : '—'}</td>
               <td data-label="Flags">
                 {flags.length === 0 ? <span className="muted">—</span> : (

@@ -2,16 +2,18 @@ import 'server-only'
 import { supabaseLong as supabase } from '@/lib/supabase'
 import { downloadFile, listFolder } from './drive'
 import { detectKind } from './parse'
+import { detectRefKind } from './reference'
 import { runDealerSync, type SyncFile, type SyncSummary } from './sync-core'
 
 // Pull the dealer exports from the shared Google Drive folder and import them.
 // Only files we recognise are downloaded; the newest of each kind wins.
 export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): Promise<SyncSummary> {
   const all = await listFolder()
-  const wanted = all.filter(f => detectKind(f.name))
+  const kindOf = (name: string) => detectKind(name) ?? detectRefKind(name)
+  const wanted = all.filter(f => kindOf(f.name))
   const newest = new Map<string, (typeof wanted)[number]>()
   for (const f of wanted) {
-    const k = detectKind(f.name)!
+    const k = kindOf(f.name)!
     const cur = newest.get(k)
     if (!cur || f.modifiedTime > cur.modifiedTime) newest.set(k, f)
   }

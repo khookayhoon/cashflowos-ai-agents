@@ -4,19 +4,15 @@ import AdminClient, { type TeamRow, type ActivityRow } from './AdminClient'
 import SyncPanel from './SyncPanel'
 import { driveConfigured, robotEmail } from '@/lib/dealer/drive'
 import { lastSyncRun } from '@/lib/dealer/sync'
+import { getAdvisors } from '@/lib/advisors'
 
-// Distinct advisor names found in the dealer reports (for the link dropdown).
-async function advisorNames(): Promise<string[]> {
-  const [s, o] = await Promise.all([
-    supabase.from('dealer_sales').select('advisor_name').not('advisor_name', 'is', null).limit(5000),
-    supabase.from('dealer_orders').select('advisor_name').not('advisor_name', 'is', null).limit(5000),
-  ])
-  const byUpper = new Map<string, string>()
-  for (const r of [...(o.data ?? []), ...(s.data ?? [])]) {
-    const n = String(r.advisor_name).trim()
-    if (n && n.toUpperCase() !== 'OFFICE' && !byUpper.has(n.toUpperCase())) byUpper.set(n.toUpperCase(), n)
-  }
-  return [...byUpper.values()].sort((a, b) => a.localeCompare(b))
+// Active advisors from the Master Reference sheet (value = full name used in the
+// dealer reports, label = Short Name).
+async function advisorNames(): Promise<{ value: string; label: string }[]> {
+  const adv = await getAdvisors()
+  return adv.list
+    .filter(a => a.active && a.full_name && !/house/i.test(a.role ?? ''))
+    .map(a => ({ value: a.full_name!, label: `${a.short_name} — ${a.full_name}` }))
 }
 
 export const dynamic = 'force-dynamic'

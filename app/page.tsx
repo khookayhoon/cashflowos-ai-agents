@@ -8,7 +8,9 @@ import { getCarFunnel } from '@/lib/dealer/funnel'
 import { getScorecard } from '@/lib/kpi'
 import KpiScorecard from '@/app/_components/KpiScorecard'
 import ModelBreakdown from '@/app/_components/ModelBreakdown'
-import { modelBreakdown } from '@/lib/models'
+import { modelBreakdown, unknownModelCodes } from '@/lib/models'
+import { saCommitments } from '@/lib/sa'
+import SaCommitments from '@/app/_components/SaCommitments'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,12 +35,15 @@ export default async function Dashboard() {
   const notLinked = ownOnly && !user?.advisor_name
   const showKpi = role === 'owner' || role === 'manager' || role === 'executive' // management scorecard
 
-  const [rows, waiting, funnel, kpi, models] = await Promise.all([
+  const showSa = showKpi || (ownOnly && !notLinked) // management: everyone; advisor: own row
+  const [rows, waiting, funnel, kpi, models, unknownCodes, sa] = await Promise.all([
     showMoney ? getRecords() : Promise.resolve([]),
     showMoney ? proposedCount() : Promise.resolve(0),
     notLinked ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
     showKpi ? getScorecard() : Promise.resolve(null),
     showKpi ? modelBreakdown(null) : Promise.resolve(null),
+    showKpi ? unknownModelCodes() : Promise.resolve([]),
+    showSa ? saCommitments(ownOnly ? user?.advisor_name : null) : Promise.resolve(null),
   ])
 
   // ── The Money row ───────────────────────────────────────────────
@@ -65,8 +70,11 @@ export default async function Dashboard() {
         <FunnelBar title={ownOnly ? 'Your car sales pipeline' : 'Car sales pipeline'} stages={funnel.stages} />
       ) : null}
 
+      {/* Advisor commitments — management sees all, an advisor sees their own */}
+      {sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}
+
       {/* Model breakdown — management only */}
-      {models ? <ModelBreakdown rows={models} /> : null}
+      {models ? <ModelBreakdown rows={models} unknownCodes={unknownCodes} /> : null}
 
       {/* KPI scorecard — management only */}
       {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} /> : null}

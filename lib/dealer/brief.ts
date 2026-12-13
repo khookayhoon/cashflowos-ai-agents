@@ -5,6 +5,8 @@ import { getCarFunnel } from './funnel'
 import { getScorecard } from '@/lib/kpi'
 import { MONTHS } from '@/lib/kpi-defs'
 import { modelBreakdown } from '@/lib/models'
+import { getAdvisors } from '@/lib/advisors'
+import { saCommitments } from '@/lib/sa'
 
 // The 8am Dealer Morning Brief (Telegram HTML). Pure read-only: builds the text +
 // a snapshot of today's numbers (stored by the cron so tomorrow can show deltas).
@@ -38,7 +40,9 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
   const yesterday = addDays(today, -1)
   const errs: string[] = []
 
-  const [models, funnel, kpi, orders, freeStock, allocDue, bankWaitingRows, proofs, proposed, newInvoices] = await Promise.all([
+  const [adv, sa, models, funnel, kpi, orders, freeStock, allocDue, bankWaitingRows, proofs, proposed, newInvoices] = await Promise.all([
+    getAdvisors(),
+    saCommitments(null),
     modelBreakdown(null),
     getCarFunnel(null),
     getScorecard(),
@@ -95,8 +99,21 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
   L.push(`Yesterday: ${newInvoices.count ?? 0} car${(newInvoices.count ?? 0) === 1 ? '' : 's'} invoiced`)
 
   // 2b) By model
-  L.push('', '<b>By model</b> <i>(sold MTD / YTD · orders out+MTD · stock free)</i>')
-  for (const r of models) L.push(`• ${r.group}: ${r.salesMtd} / ${r.salesYtd} · ${r.ordersOutstanding}+${r.ordersMtd} · ${r.stock} (${r.freeStock})`)
+  L.push('', '<b>By model</b> <i>(sold MTD / YTD vs OAP · orders out+MTD · stock free)</i>')
+  for (const r of models) {
+    const oap = r.oap ? ` of ${r.oap} (${r.oapPct}%)` : ''
+    const flag = r.group === 'Unknown' ? ' ⚠️ add codes to Master Reference' : ''
+    L.push(`• ${esc(r.group)}: ${r.salesMtd} / ${r.salesYtd}${oap} · ${r.ordersOutstanding}+${r.ordersMtd} · ${r.stock} (${r.freeStock})${flag}`)
+  }
+
+  // 2c) Advisors vs commitment (YTD)
+  const onTrack = sa.rows.filter(r => r.pctYtd != null && r.pctYtd >= 100)
+  const behind = sa.rows.filter(r => r.pctYtd != null && r.pctYtd < 100).sort((x, y) => (x.pctYtd ?? 0) - (y.pctYtd ?? 0))
+  if (sa.rows.length) {
+    const behindTxt = behind.length ? ` · behind: ${behind.slice(0, 4).map(r => `${esc(r.short)} ${r.pctYtd}%`).join(', ')}${behind.length > 4 ? '…' : ''}` : ''
+    L.push('', '<b>Advisors vs commitment (YTD)</b>')
+    L.push(`✅ ${onTrack.length} of ${sa.rows.length} at or above commitment${behindTxt}`)
+  }
 
   // 3) KPI
   L.push('', `<b>3 · KPI — YTD to ${MONTHS[kpi.month - 1]}</b>`)
@@ -118,17 +135,18 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
   // 5) Attention
   L.push('', '<b>5 · Attention</b>')
   L.push(`⏳ Bookings over 90 days: <b>${aged.length}</b>`)
-  for (const o of aged.slice(0, 3)) L.push(`   • ${esc(o.rco_no)} ${esc(o.model_code)} — ${o.age}d — ${esc(o.advisor_name ?? '—')}`)
+  for (const o of aged.slice(0, 3)) L.push(`   • ${esc(o.rco_no)} ${esc(o.model_code)} — ${o.age}d — ${esc(adv.short(o.advisor_name))}`)
   L.push(`🏷️ Free stock over 60 days: <b>${oldFree.length}</b>${oldFree[0] ? ` (oldest ${esc(oldFree[0].model_code)}, ${oldFree[0].age}d)` : ''}`)
   L.push(`💳 Toyota FDP payments due in 3 days: <b>${due.length}</b>${due.length ? ` (${due.slice(0, 3).map(d => `${esc(d.model_code)} ${fmtD(d.payment_due_date)}`).join(', ')}${due.length > 3 ? '…' : ''})` : ''}`)
   L.push(`🙋 Approvals waiting for your YES: <b>${nYes}</b>`)
 
   const facts = {
     byModel: models,
+    advisors: sa.rows.map(r => ({ advisor: r.short, ytdPct: r.pctYtd, salesMtd: r.salesMtd, commitMtd: r.commitMtd })),
     pipeline: { booked, outstanding: outN, mtd: mtdN, matched, invoicedMonth, registeredMonth, invoicedYesterday: newInvoices.count ?? 0 },
     kpi: kpi.cards.filter(c => c.hasActual || c.hasTarget).map(c => ({ kpi: c.short, actual: c.actual, target: c.target, pct: c.pct, gapPoints: c.gapPoints })),
     money: { bankWaiting: bank.length, bankWaitingRM: bankRM, proofsWaiting: nProofs },
-    attention: { agedBookings: aged.length, topAged: aged.slice(0, 3).map(o => ({ rco: o.rco_no, model: o.model_code, days: o.age, advisor: o.advisor_name })), freeStockOver60: oldFree.length, fdpPaymentsDue3d: due.length, approvalsWaiting: nYes },
+    attention: { agedBookings: aged.length, topAged: aged.slice(0, 3).map(o => ({ rco: o.rco_no, model: o.model_code, days: o.age, advisor: adv.short(o.advisor_name) })), freeStockOver60: oldFree.length, fdpPaymentsDue3d: due.length, approvalsWaiting: nYes },
   }
   if (errs.length) L.push('', `⚠️ <i>Some numbers couldn't be read (${[...new Set(errs)].join(', ')}) — check KKH OS.</i>`)
   return { message: L.join('\n'), snapshot, facts, today, complete: errs.length === 0 }

@@ -14,6 +14,7 @@ export type KpiCard = KpiDef & {
   pct: number | null           // count: actual / YTD target × 100
   gapPoints: number | null     // score: YTD average − target
   latestGap: number | null     // score: latest − target
+  oapTotal?: number | null     // sales only: full-year OAP from the OAP tab
   onTrack: boolean | null
 }
 
@@ -40,12 +41,17 @@ async function ytdVehicleSales(year: number, month: number): Promise<number[]> {
 export async function getScorecard(year = nowMY().year): Promise<{ year: number; month: number; cards: KpiCard[] }> {
   const now = nowMY()
   const month = year < now.year ? 12 : now.month
-  const [{ data: targets }, { data: actuals }, salesByMonth] = await Promise.all([
-    supabase.from('kpi_targets').select('month,metric,target').eq('year', year),
+  const [{ data: outlet }, { data: oapRows }, { data: actuals }, salesByMonth] = await Promise.all([
+    supabase.from('outlet_targets').select('*').eq('year', year),
+    supabase.from('oap_targets').select('oap').eq('year', year),
     supabase.from('kpi_actuals').select('month,metric,value').eq('year', year).lte('month', month),
     ytdVehicleSales(year, month),
   ])
-  const t = targets ?? []
+  // Outlet tab columns → scorecard measures (one target per month; blank = not set).
+  const COL: Record<string, string> = { oap_sales: 'sales', tss: 'tss', ins_1st: 'ins_1st', ins_sub: 'ins_sub', outlet_ssi: 'ssi_outlet', sa_ssi: 'ssi_sa', outlet_nps: 'nps' }
+  const t: { month: number; metric: string; target: number }[] = []
+  for (const r of (outlet ?? []) as any[]) for (const [metric, col] of Object.entries(COL)) if (r[col] != null) t.push({ month: r.month, metric, target: Number(r[col]) })
+  const oapTotal = (oapRows ?? []).reduce((s, r: any) => s + Number(r.oap || 0), 0) || null
   const a = actuals ?? []
 
   const cards = KPIS.map((def): KpiCard => {
@@ -62,10 +68,12 @@ export async function getScorecard(year = nowMY().year): Promise<{ year: number;
       }
       const hasTarget = monthly.length > 0 && ytdTarget > 0
       const pct = hasTarget && actual != null ? Math.round((actual / ytdTarget) * 1000) / 10 : null
-      return { ...base, hasTarget, hasActual: actual != null, target: hasTarget ? ytdTarget : null, annualTarget: monthly.length ? annual : null, actual, pct, onTrack: pct == null ? null : pct >= 100 }
+      return { ...base, hasTarget, hasActual: actual != null, target: hasTarget ? ytdTarget : null, annualTarget: monthly.length ? annual : null, actual, pct, onTrack: pct == null ? null : pct >= 100, oapTotal: def.key === 'oap_sales' ? oapTotal : undefined }
     }
     // score
-    const tg = t.find(r => r.metric === def.key && r.month === 0)
+    // Score target = average of the monthly targets set so far this year.
+    const set = t.filter(r => r.metric === def.key && r.month >= 1 && r.month <= month)
+    const tg = set.length ? { target: Math.round((set.reduce((s, r) => s + r.target, 0) / set.length) * 10) / 10 } : null
     const rows = a.filter(r => r.metric === def.key).sort((x, y) => x.month - y.month)
     const avg = rows.length ? Math.round((rows.reduce((s, r) => s + Number(r.value), 0) / rows.length) * 10) / 10 : null
     const last = rows.length ? { month: rows[rows.length - 1].month, value: Number(rows[rows.length - 1].value) } : null
@@ -77,7 +85,11 @@ export async function getScorecard(year = nowMY().year): Promise<{ year: number;
   return { year, month, cards }
 }
 
-export async function getTargets(year: number) {
-  const { data } = await supabase.from('kpi_targets').select('month,metric,target').eq('year', year)
-  return (data ?? []) as { month: number; metric: string; target: number }[]
+export async function getSheetTargets(year: number) {
+  const [o, p, s] = await Promise.all([
+    supabase.from('outlet_targets').select('*').eq('year', year).order('month'),
+    supabase.from('oap_targets').select('*').eq('year', year).order('oap', { ascending: false }),
+    supabase.from('sa_targets').select('*').eq('year', year).order('month'),
+  ])
+  return { outlet: (o.data ?? []) as any[], oap: (p.data ?? []) as any[], sa: (s.data ?? []) as any[], salesByMonth: await ytdVehicleSales(year, 12) }
 }

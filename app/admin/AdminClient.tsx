@@ -44,7 +44,8 @@ const ACTION_TEXT: Record<string, (d: Record<string, any>) => string> = {
   rejected: d => `rejected action #${d.action_id} (${d.agent})`,
 }
 
-export default function AdminClient({ meId, meRole, team, advisors, activity }: { meId: number; meRole: Role; team: TeamRow[]; advisors: string[]; activity: ActivityRow[] }) {
+export default function AdminClient({ meId, meRole, team, advisors, activity }: { meId: number; meRole: Role; team: TeamRow[]; advisors: { value: string; label: string }[]; activity: ActivityRow[] }) {
+  const advLabel = (full: string | null) => (full ? advisors.find(a => a.value.toUpperCase() === full.toUpperCase())?.label.split(' — ')[0] ?? full : '—')
   const roleChoices = assignableRoles(meRole)
   // Activity log shows each person's display name (or name) instead of their email.
   const byEmail = new Map(team.map(u => [u.email, (u.display_name || '').trim() || u.name || u.email]))
@@ -177,7 +178,7 @@ export default function AdminClient({ meId, meRole, team, advisors, activity }: 
                     </td>
                     <td data-label="Advisor in reports">
                       {locked && !me ? (
-                        u.advisor_name ?? '—'
+                        advLabel(u.advisor_name)
                       ) : (
                         <select
                           className="role-select"
@@ -187,7 +188,8 @@ export default function AdminClient({ meId, meRole, team, advisors, activity }: 
                           aria-label={`Advisor name for ${u.name || u.email}`}
                         >
                           <option value="">— not linked —</option>
-                          {[...new Set([...(u.advisor_name ? [u.advisor_name] : []), ...advisors])].map(n => <option key={n} value={n}>{n}</option>)}
+                          {u.advisor_name && !advisors.some(a => a.value.toUpperCase() === u.advisor_name!.toUpperCase()) ? <option value={u.advisor_name}>{u.advisor_name}</option> : null}
+                          {advisors.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         </select>
                       )}
                       {u.role === 'advisor' && !u.advisor_name ? <span className="cap" style={{ display: 'block' }}>Link to see their data</span> : null}

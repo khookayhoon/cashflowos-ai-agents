@@ -13,7 +13,7 @@ export default function KpiScorecard({ cards, month, canEdit }: { cards: KpiCard
       <p className="rowlabel">KPI scorecard — YTD to {MONTHS[month - 1]}</p>
       {noTargets ? (
         <div className="banner info">
-          No targets set yet.{canEdit ? <> <Link href="/targets">Enter this year&apos;s targets</Link> to see progress.</> : ' Ask the Owner or Manager to enter them.'}
+          No targets yet — fill the Outlet tab in the <b>Targets &amp; Commitments</b> Google Sheet; KKH OS reads it on every sync.{canEdit ? <> <Link href="/targets">See what was read</Link>.</> : ''}
         </div>
       ) : null}
       <div className="kpi-grid">
@@ -28,7 +28,7 @@ export default function KpiScorecard({ cards, month, canEdit }: { cards: KpiCard
                 </div>
                 <div className="kpi-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, c.pct ?? 0)}%` }} /></div>
                 <p className="kpi-line">Actual <b>{n(c.actual)}</b> · Target <b>{n(c.target)}</b> {c.unit}</p>
-                {c.annualTarget != null ? <p className="kpi-foot">Full-year plan {n(c.annualTarget)}</p> : null}
+                {c.annualTarget != null || c.oapTotal ? <p className="kpi-foot">{c.annualTarget != null ? `Full-year plan ${n(c.annualTarget)}` : ''}{c.oapTotal ? ` · OAP ${n(c.oapTotal)}` : ''}</p> : null}
               </>
             ) : (
               <>

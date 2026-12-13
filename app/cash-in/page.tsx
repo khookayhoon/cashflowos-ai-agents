@@ -6,6 +6,7 @@ import { getRecords, rm, m, todayISO } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
 import { requireUser } from '@/lib/auth'
+import { getAdvisors } from '@/lib/advisors'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +24,7 @@ const dayOf = (r: { due_date: string | null; created_at: string }) =>
 export default async function CashIn({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   await requireUser(['owner', 'manager', 'executive', 'admin'])
   const { month: monthParam } = await searchParams
-  const all = await getRecords()
+  const [all, adv] = await Promise.all([getRecords(), getAdvisors()])
   const rows = all.filter(r => r.category === 'cash_in')
 
   const isWaiting = (r: (typeof rows)[number]) => WAITING.includes((r.status || '').toLowerCase())
@@ -69,7 +70,7 @@ export default async function CashIn({ searchParams }: { searchParams: Promise<{
                     <tr key={r.id}>
                       <td data-label="What">{r.title}</td>
                       <td data-label="Customer">{m(r, 'customer')}</td>
-                      <td data-label="Advisor">{m(r, 'advisor')}</td>
+                      <td data-label="Advisor">{adv.short(r.meta?.advisor)}</td>
                       <td data-label="Invoiced">{fmt(dayOf(r))}{r.due_date && r.due_date < todayISO() && r.meta?.kind !== 'bank_disbursement' ? <span className="pill overdue" style={{ marginLeft: 6 }}>overdue</span> : null}</td>
                       <td data-label="Amount">{rm(r.amount)}</td>
                     </tr>
