@@ -31,6 +31,7 @@ export type DealerOrder = {
   matched_chassis: string | null
   ext_colour: string | null
   int_colour: string | null
+  opt_accy: string | null       // optional accessories code (last part of 'Accessories')
   model_year: number | null
   advisor_name: string | null
   customer_name: string | null
@@ -58,6 +59,7 @@ export type DealerStock = {
   engine_no: string | null
   ext_colour: string | null
   int_colour: string | null
+  opt_accy: string | null
   model_year: number | null
   rco_no: string | null         // set = tagged to a customer booking; null = free stock (FFS)
 }
@@ -77,6 +79,7 @@ export type DealerAllocation = {
   rco_no: string | null
   reserved: boolean | null
   remarks: string | null
+  opt_accy: string | null
 }
 
 // Parsed result of the Sales Register (joined into DealerSale by chassis_no).

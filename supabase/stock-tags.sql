@@ -1,0 +1,24 @@
+-- ============================================================
+-- KKH OS — Stock tab: optional accessories + KKH OS car tags
+-- (booking tagged to a car, or a transfer out). Safe to re-run.
+-- ============================================================
+alter table dealer_stock       add column if not exists opt_accy text;
+alter table dealer_allocations add column if not exists opt_accy text;
+alter table dealer_orders      add column if not exists opt_accy text;
+
+-- One tag per car. car_key = '<FDP month YYYY-MM>:<FDP sequence>' (same in both Toyota exports).
+create table if not exists stock_tags (
+  car_key     text primary key,
+  kind        text not null check (kind in ('order', 'swap_out', 'd2d_out')),
+  rco_no      text,          -- kind = order
+  outlet      text,          -- kind = swap_out / d2d_out: where the car goes
+  note        text,
+  chassis_no  text,
+  model_code  text,
+  tagged_by   text,
+  tagged_at   timestamptz not null default now()
+);
+create unique index if not exists stock_tags_rco on stock_tags (rco_no) where rco_no is not null;
+alter table stock_tags enable row level security;
+grant all on stock_tags to service_role;
+notify pgrst, 'reload schema';

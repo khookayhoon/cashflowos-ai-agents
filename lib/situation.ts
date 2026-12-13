@@ -9,7 +9,7 @@ import { groupOf, isModelGroup, MODEL_GROUPS, type ModelGroup } from './model-de
 //   MTD order   = booking made THIS month.
 //   Cancelled   = booking that left STM Outstanding without an invoice (detected from 13 Dec 2026).
 //   Forecast    = registered this month + open bookings that have a car linked to them
-//                 (ready stock, in transit, FDP allocation, or chassis matched in STM; each booking once).
+//                 (ready stock, in transit, FDP allocation, chassis matched in STM, or tagged in KKH OS; each booking once).
 
 export type SituationRow = {
   group: ModelGroup | 'Unknown'
@@ -19,7 +19,7 @@ export type SituationRow = {
   forecast: number              // registered + open bookings with a car linked
 }
 
-export type CarStatus = 'Ready stock' | 'In transit' | 'FDP allocation' | 'Matched (STM)'
+export type CarStatus = 'Ready stock' | 'In transit' | 'FDP allocation' | 'Matched (STM)' | 'Tagged in KKH OS'
 export type ForecastCar = {
   rco_no: string; rco_date: string | null; group: ModelGroup | 'Unknown'; model_code: string | null
   advisor_name: string | null; customer_name: string | null; status: CarStatus; chassis: string | null; registered: boolean
@@ -63,7 +63,7 @@ export async function getSituation(): Promise<Situation> {
   const [y, m] = month.split('-').map(Number)
   const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
 
-  const [map, sales, openOrders, cancelled, closedOrders, stock, alloc, outlet, modelT] = await Promise.all([
+  const [map, sales, openOrders, cancelled, closedOrders, stock, alloc, outlet, modelT, kkhTags] = await Promise.all([
     getModelGroupMap(),
     all<{ chassis_no: string; model_code: string | null; rco_no: string | null; rco_date: string | null }>((a, b) =>
       supabase.from('dealer_sales').select('chassis_no,model_code,rco_no,rco_date').gte('reg_date', start).lt('reg_date', next).order('chassis_no').range(a, b)),
@@ -80,6 +80,7 @@ export async function getSituation(): Promise<Situation> {
       supabase.from('dealer_allocations').select('alloc_key,chassis_no,rco_no').eq('active', true).not('rco_no', 'is', null).order('alloc_key').range(a, b)),
     supabase.from('outlet_targets').select('sales').eq('year', y).eq('month', m).maybeSingle(),
     supabase.from('model_targets').select('model_group,order_target').eq('year', y).eq('month', m),
+    supabase.from('stock_tags').select('rco_no,chassis_no').eq('kind', 'order'),
   ])
 
   const groups: (ModelGroup | 'Unknown')[] = [...MODEL_GROUPS, 'Unknown']
@@ -126,7 +127,7 @@ export async function getSituation(): Promise<Situation> {
 
   // Forecast: every open booking that has a car linked to it (each booking once).
   // Link order: ready stock → in transit → FDP allocation → chassis matched in STM.
-  const RANK: Record<CarStatus, number> = { 'Ready stock': 0, 'In transit': 1, 'FDP allocation': 2, 'Matched (STM)': 3 }
+  const RANK: Record<CarStatus, number> = { 'Ready stock': 0, 'In transit': 1, 'FDP allocation': 2, 'Matched (STM)': 3, 'Tagged in KKH OS': 4 }
   const carOf = new Map<string, { status: CarStatus; chassis: string | null }>()
   const link = (rco: string | null, status: CarStatus, chassis: string | null) => {
     const k = up(rco)
@@ -150,6 +151,7 @@ export async function getSituation(): Promise<Situation> {
     const t = up(stockByChassis.get(up(o.matched_chassis))?.stock_type)
     link(o.rco_no, t === 'STOCK' ? 'Ready stock' : t === 'IN_TRANSIT' ? 'In transit' : 'Matched (STM)', o.matched_chassis)
   }
+  for (const t of kkhTags.data ?? []) link(t.rco_no, 'Tagged in KKH OS', t.chassis_no)
   const forecastList: ForecastCar[] = []
   const openRco = new Set<string>()
   for (const o of openOrders) {

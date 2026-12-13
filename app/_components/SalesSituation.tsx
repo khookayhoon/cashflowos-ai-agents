@@ -15,7 +15,7 @@ function Tile({ label, value, sub, bad }: { label: string; value: string | numbe
 const pctCell = (p: number | null) => (p == null ? '—' : <span className={p < 100 ? 'pct-behind' : 'pct-ok'}>{p}%</span>)
 const rowClass = (r: SituationRow) => (r.group === 'Others' ? 'others' : r.group === 'Unknown' ? 'unknown' : '')
 
-const STATUS_ORDER: CarStatus[] = ['Ready stock', 'In transit', 'FDP allocation', 'Matched (STM)']
+const STATUS_ORDER: CarStatus[] = ['Ready stock', 'In transit', 'FDP allocation', 'Matched (STM)', 'Tagged in KKH OS']
 const fmt = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
 
 export default function SalesSituation({ s, shortName }: { s: Situation; shortName: (full: string | null) => string }) {
@@ -153,7 +153,7 @@ export default function SalesSituation({ s, shortName }: { s: Situation; shortNa
         ) : <p className="dt-none">No open booking has a car linked yet.</p>}
       </details>
       <p className="sit-note">
-        Sale = registered (JPJ reg date). Forecast = registered this month + open bookings with a car linked (ready stock, in transit, FDP allocation or chassis matched in STM), each booking once.
+        Sale = registered (JPJ reg date). Forecast = registered this month + open bookings with a car linked (ready stock, in transit, FDP allocation, chassis matched in STM, or tagged in KKH OS), each booking once.
         Cancellations are tracked from {s.cancelSince.split('-').reverse().join('/')}. Order targets come from the Targets sheet › Model tab.
       </p>
     </section>

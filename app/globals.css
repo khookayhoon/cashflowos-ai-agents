@@ -450,3 +450,18 @@ code {
 .sit-list { margin-top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-13); padding: 10px 14px; }
 .sit-list summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .sit-list .tbl { margin-top: 10px; }
+/* Stock tab */
+.tbl-scroll { overflow-x: auto; }
+.stock-tbl td, .stock-tbl th { white-space: nowrap; font-size: 13px; }
+.stock-tbl td[data-label="RCO/Outlet"] { white-space: normal; min-width: 150px; }
+.stock-tbl tr.warnrow td { background: #fff4f4; }
+.warn-txt { color: var(--t-red); white-space: normal; }
+.stag { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.stag-form { display: grid; gap: 6px; min-width: 240px; }
+.stag-form select, .stag-form input[type=text], .stag-form input:not([type]) { font-size: 13px; padding: 4px 6px; }
+.stag-modes { display: flex; gap: 12px; font-size: 13px; }
+.stag-btns { display: flex; gap: 6px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--t-red); cursor: pointer; font-size: 12px; text-decoration: underline; }
+.btn.sm { padding: 4px 10px; font-size: 12.5px; }
+.err { color: var(--t-red); font-size: 12px; }
+@media (max-width: 760px) { .stock-tbl td, .stock-tbl th { white-space: normal; } }

@@ -420,6 +420,7 @@ const STM_COLS: ColSpec[] = [
   { key: 'matched_chassis', names: ['Matched Chassis'] },
   { key: 'ext_colour', names: ['Exterior Color', 'Exterior Colour'] },
   { key: 'int_colour', names: ['Interior Color', 'Interior Colour'] },
+  { key: 'accessories', names: ['Accessories'] },
   { key: 'model_year', names: ['Year'] },
   { key: 'advisor_name', names: ['SA Name'] },
   { key: 'customer_name', names: ['Customer Name'] },
@@ -451,6 +452,7 @@ export function parseStm(buf: Bin): DealerOrder[] {
       matched_chassis: chassis ? chassis.toUpperCase() : null,
       ext_colour: toStr(g('ext_colour')),
       int_colour: toStr(g('int_colour')),
+      opt_accy: optAccy(g('accessories')),
       model_year: toNum(g('model_year')),
       advisor_name: toStr(g('advisor_name')),
       customer_name: toStr(g('customer_name')),
@@ -484,9 +486,18 @@ const STOCK_COLS: ColSpec[] = [
   { key: 'engine_no', names: ['Engine No.', 'Engine No'] },
   { key: 'ext_colour', names: ['Exterior Colour', 'Exterior Color'] },
   { key: 'int_colour', names: ['Interior Colour', 'Interior Color'] },
+  { key: 'accessories', names: ['Accessories'] },
   { key: 'model_year', names: ['Year'] },
   { key: 'rco_no', names: ['RCO', 'RCO No'] },
 ]
+
+// 'standard/recommended/optional' → the optional-accessories code (e.g. 'KB'); blank → null.
+function optAccy(v: Cell): string | null {
+  const s = toStr(v)
+  if (!s || !s.includes('/')) return null
+  const last = s.split('/').pop()!.trim().toUpperCase()
+  return last || null
+}
 
 export function parseStock(buf: Bin): DealerStock[] {
   const grid = parseCsv(bufToText(buf))
@@ -517,6 +528,7 @@ export function parseStock(buf: Bin): DealerStock[] {
       engine_no: toStr(g('engine_no')),
       ext_colour: toStr(g('ext_colour')),
       int_colour: toStr(g('int_colour')),
+      opt_accy: optAccy(g('accessories')),
       model_year: toNum(g('model_year')),
       rco_no: toStr(g('rco_no')),
     })
@@ -542,6 +554,7 @@ const FDP_COLS: ColSpec[] = [
   { key: 'rco_no', names: ['RCO Number', 'RCO No'] },
   { key: 'reserved', names: ['Reserved'] },
   { key: 'remarks', names: ['Remarks'] },
+  { key: 'opt_accy', names: ['Optional Accessories'] },
 ]
 
 export function parseFdp(buf: Bin): DealerAllocation[] {
@@ -572,6 +585,7 @@ export function parseFdp(buf: Bin): DealerAllocation[] {
       rco_no: toStr(g('rco_no')),
       reserved: toBool(g('reserved')),
       remarks: toStr(g('remarks')),
+      opt_accy: toStr(g('opt_accy'))?.toUpperCase() ?? null,
     })
   }
   return dedupe(out, (r) => r.alloc_key)
