@@ -10,6 +10,7 @@ import type {
   DealerSale,
   DealerStock,
   RegisterRow,
+  TssPackage,
 } from './types'
 
 export type VehicleSaleRow = {
@@ -46,6 +47,7 @@ export function detectKind(fileName: string): DealerFileKind | null {
   if (/stm outstanding/.test(n)) return 'stm_outstanding'
   if (/total_stock/.test(n)) return 'total_stock'
   if (/fdpdetails/.test(n)) return 'fdp_details'
+  if (/\btss\b|prepaid/.test(n)) return 'tss_packages'
   return null
 }
 
@@ -55,6 +57,7 @@ export function detectKind(fileName: string): DealerFileKind | null {
 export const KIND_LABEL: Partial<Record<DealerFileKind, string>> = {
   vehicle_sales: 'Vehicle Sales',
   sales_register: 'Sales Register',
+  tss_packages: 'TSS Prepaid',
 }
 
 export function sniffKind(buf: Bin): DealerFileKind | null {
@@ -70,6 +73,7 @@ export function sniffKind(buf: Bin): DealerFileKind | null {
     .filter((c): c is string => typeof c === 'string')
     .map(norm)
     .join('|')
+  if (text.includes(norm('Prepaid Effective From Date'))) return 'tss_packages'
   if (text.includes(norm('Sales Adv ID')) && text.includes(norm('HP Amount')) && text.includes(norm('Chassis No.'))) return 'vehicle_sales'
   if (text.includes(norm('Inv Amt (Incl GST)'))) return 'sales_register'
   return null
@@ -617,4 +621,58 @@ export function parseFdp(buf: Bin): DealerAllocation[] {
     })
   }
   return dedupe(out, (r) => r.alloc_key)
+}
+
+// ---------------------------------------------------------------------------
+// TSS — the portal's prepaid service package report (one row = one package sold)
+// ---------------------------------------------------------------------------
+
+const TSS_COLS: ColSpec[] = [
+  { key: 'or_date', names: ['OR Date'], required: true },
+  { key: 'or_no', names: ['OR No', 'OR No.'] },
+  { key: 'customer_name', names: ['Customer Name'], required: true },
+  { key: 'model', names: ['Model'] },
+  { key: 'model_code', names: ['Model Code'] },
+  { key: 'reg_no', names: ['Reg No', 'Reg No.'] },
+  { key: 'chassis_no', names: ['Chassis No', 'Chassis No.'], required: true },
+  { key: 'promo_amt', names: ['Total VSG Promo Amt (Incl Tax)'] },
+  { key: 'total_amt', names: ['Total Amt (Incl Tax)'] },
+  { key: 'issued_by', names: ['OR Issued By'] },
+  { key: 'payment_type', names: ['Payment Type'] },
+  { key: 'valid_from', names: ['Prepaid Effective From Date'] },
+  { key: 'valid_till', names: ['Prepaid Effective Till Date'] },
+]
+
+export function parseTss(buf: Bin): TssPackage[] {
+  const grid = readWorkbookGrid(buf)
+  const { headerIdx, cols } = locateHeader(grid, TSS_COLS, 'TSS Prepaid')
+  const out = new Map<string, TssPackage>()
+  for (const row of dataRows(grid, headerIdx, TSS_COLS)) {
+    const g = getter(row, cols)
+    const chassis = toStr(g('chassis_no'))
+    const orDate = toDate(g('or_date'))
+    if (!chassis || !orDate) continue
+    const orNo = toStr(g('or_no'))
+    // "11000442 - Wong Huey Chyun" → Toyota ID + name; some rows carry a name only.
+    const by = toStr(g('issued_by'))
+    const m = by ? /^(\d{5,})\s*-\s*(.+)$/.exec(by) : null
+    const key = orNo ? `or:${orNo}` : `ch:${chassis}:${orDate}`
+    out.set(key, {
+      key,
+      or_date: orDate,
+      or_no: orNo,
+      customer_name: toStr(g('customer_name')),
+      model: toStr(g('model')),
+      model_code: toStr(g('model_code')),
+      reg_no: toStr(g('reg_no')),
+      chassis_no: chassis,
+      amount: Math.round(((toNum(g('promo_amt')) ?? 0) + (toNum(g('total_amt')) ?? 0)) * 100) / 100,
+      issued_by_id: m ? m[1] : null,
+      issued_by_name: m ? m[2].trim() : by,
+      payment_type: toStr(g('payment_type')),
+      valid_from: toDate(g('valid_from')),
+      valid_till: toDate(g('valid_till')),
+    })
+  }
+  return [...out.values()]
 }

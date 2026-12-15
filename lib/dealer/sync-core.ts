@@ -7,8 +7,8 @@
 //   • orders/stock/allocations missing from the LATEST export are marked inactive (not deleted)
 //   • Cash In bank-disbursement status is recomputed from verified payment proofs each run
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm, parseStock, parseFdp } from './parse'
-import type { DealerFileKind, DealerSale } from './types'
+import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm, parseStock, parseFdp, parseTss } from './parse'
+import type { DealerFileKind, DealerSale, TssPackage } from './types'
 import { DISBURSEMENT_CUTOFF } from './types'
 import { detectRefKind, parseMasterReference, parseTargets, parseFdpPlan } from './reference'
 
@@ -24,6 +24,7 @@ export type SyncSummary = {
   allocations?: { active: number; gone: number }
   cashIn?: { customerPortions: number; bankDisbursements: number; bankWaiting: number }
   customers?: number
+  tss?: { packages: number; advisorMatched: number; otherStaff: number }
   warnings: string[]
 }
 
@@ -194,7 +195,7 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     // (FDPDetails: several files may be used — one per allocation month; set below.)
     const ignored = summary.files.filter(f => !f.kind).map(f => f.name)
     if (ignored.length) summary.warnings.push(`Not recognised (skipped): ${ignored.join(', ')}`)
-    if (pick.size === 0 && refPick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK or FDPDetails).')
+    if (pick.size === 0 && refPick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK, FDPDetails or the TSS prepaid report).')
 
     // ── Master Reference (advisors + model codes) — the sheet is the source of truth ──
     const refFile = refPick.get('master_reference')
@@ -302,6 +303,65 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       const alloc = [...byMonth.values()].flatMap(v => v.rows)
       await upsertAll(db, 'dealer_allocations', alloc.map(a => ({ ...a, active: true, synced_at: nowISO() })), 'alloc_key')
       summary.allocations = { active: alloc.length, gone: await deactivateMissing(db, 'dealer_allocations', 'alloc_key', alloc.map(a => a.alloc_key)) }
+    }
+
+    // ── TSS (Toyota Service Savers) prepaid packages ──
+    //   • one `records` row per package (category 'tss') for the TSS tab
+    //   • kpi_actuals metric 'tss' = packages sold per month (Dashboard scorecard)
+    //   • sa_kpi metric 'tss' per advisor per month (advisor scorecards), replacing the
+    //     sync's own earlier figures for the years in the file
+    const tssFile = pick.get('tss_packages')
+    let pk: TssPackage[] = []
+    if (tssFile) {
+      try {
+        pk = parseTss(tssFile.data)
+      } catch (e: any) {
+        summary.warnings.push(`${tssFile.name}: ${e?.message ?? e} — TSS not updated.`)
+      }
+    }
+    if (tssFile && pk.length) {
+      const advs = await selectAll<{ short_name: string; full_name: string | null; toyota_id: string | null }>((a, b) =>
+        db.from('dealer_advisors').select('short_name,full_name,toyota_id').order('short_name').range(a, b))
+      const byId = new Map(advs.filter(a => a.toyota_id).map(a => [String(a.toyota_id).trim(), a.short_name]))
+      const byName = new Map(advs.filter(a => a.full_name).map(a => [a.full_name!.trim().toUpperCase(), a.short_name]))
+      const shortOf = (p: TssPackage) =>
+        (p.issued_by_id && byId.get(p.issued_by_id)) || (p.issued_by_name && byName.get(p.issued_by_name.toUpperCase())) || null
+      const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+
+      const recs = pk.map(p => {
+        const short = shortOf(p)
+        return {
+          sync_key: `tss:${p.key}`, category: 'tss',
+          status: p.valid_till && p.valid_till < today ? 'expired' : 'active',
+          title: `${p.model_code ?? p.model ?? 'Vehicle'} — ${p.reg_no ?? p.chassis_no}`,
+          amount: p.amount, due_date: p.valid_till, created_at: atNoonMY(p.or_date), notes: null,
+          meta: {
+            source: 'dealer-sync', customer: p.customer_name, advisor: short ?? p.issued_by_name, advisor_short: short,
+            advisor_full: p.issued_by_name, or_no: p.or_no, or_date: p.or_date, chassis: p.chassis_no, reg_no: p.reg_no,
+            model: p.model, model_code: p.model_code, valid_from: p.valid_from, valid_till: p.valid_till, payment_type: p.payment_type,
+          },
+        }
+      })
+      await upsertAll(db, 'records', recs, 'sync_key')
+
+      const outlet = new Map<string, number>()
+      const perSa = new Map<string, number>()
+      for (const p of pk) {
+        const ym = p.or_date.slice(0, 7)
+        outlet.set(ym, (outlet.get(ym) ?? 0) + 1)
+        const short = shortOf(p)
+        if (short) perSa.set(`${ym}|${short}`, (perSa.get(`${ym}|${short}`) ?? 0) + 1)
+      }
+      const ymParts = (ym: string) => ({ year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)) })
+      await upsertAll(db, 'kpi_actuals', [...outlet].map(([ym, value]) => ({ ...ymParts(ym), metric: 'tss', value, source: tssFile.name, synced_at: nowISO() })), 'year,month,metric')
+      const years = [...new Set([...outlet.keys()].map(ym => Number(ym.slice(0, 4))))]
+      for (const y of years) await db.from('sa_kpi').delete().eq('year', y).eq('metric', 'tss').eq('updated_by', 'dealer-sync')
+      await upsertAll(db, 'sa_kpi', [...perSa].map(([k, value]) => {
+        const [ym, short_name] = k.split('|')
+        return { ...ymParts(ym), short_name, metric: 'tss', value, updated_by: 'dealer-sync', updated_at: nowISO() }
+      }), 'year,month,short_name,metric')
+      const unmatched = pk.filter(p => !shortOf(p)).length
+      summary.tss = { packages: pk.length, advisorMatched: pk.length - unmatched, otherStaff: unmatched }
     }
 
     if (run) await db.from('sync_runs').update({ finished_at: nowISO(), ok: true, summary }).eq('id', run.id)

@@ -99,7 +99,25 @@ export type RegisterRow = {
   invoice_total: number | null
 }
 
-export type DealerFileKind = 'vehicle_sales' | 'sales_register' | 'stm_outstanding' | 'total_stock' | 'fdp_details'
+export type DealerFileKind = 'vehicle_sales' | 'sales_register' | 'stm_outstanding' | 'total_stock' | 'fdp_details' | 'tss_packages'
+
+/** One TSS (Toyota Service Savers) prepaid service package from the portal's prepaid report. */
+export type TssPackage = {
+  key: string
+  or_date: string
+  or_no: string | null
+  customer_name: string | null
+  model: string | null
+  model_code: string | null
+  reg_no: string | null
+  chassis_no: string
+  amount: number
+  issued_by_id: string | null
+  issued_by_name: string | null
+  payment_type: string | null
+  valid_from: string | null
+  valid_till: string | null
+}
 
 export const PROOF_KINDS = ['booking_fee', 'down_payment', 'insurance_1st', 'insurance_renewal', 'bank_disbursement'] as const
 export type ProofKind = (typeof PROOF_KINDS)[number]
