@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { getRecords, rm } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import FunnelBar from '@/app/_components/FunnelBar'
@@ -8,9 +9,11 @@ import { getCarFunnel } from '@/lib/dealer/funnel'
 import { getScorecard } from '@/lib/kpi'
 import KpiScorecard from '@/app/_components/KpiScorecard'
 import ModelBoard from '@/app/_components/ModelBoard'
-import { modelBreakdown, unknownModelCodes } from '@/lib/models'
+import { modelBreakdown, unknownModelCodes, modelSupply } from '@/lib/models'
 import { saCommitments } from '@/lib/sa'
 import SaCommitments from '@/app/_components/SaCommitments'
+import CommitBoard from '@/app/_components/CommitBoard'
+import { getSsiByAdvisor, SSI_TARGET, NPS_TARGET } from '@/lib/ssi'
 import AdvisorDashboard from '@/app/_components/AdvisorDashboard'
 import ViewAsAdvisor from '@/app/_components/ViewAsAdvisor'
 import { getAdvisors } from '@/lib/advisors'
@@ -54,7 +57,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const viewAsList = advisors?.list.filter(a => a.active && a.full_name && a.short_name.toUpperCase() !== 'OFFICE' && !/house/i.test(a.role ?? '')).map(a => a.short_name) ?? []
 
   const showSa = showKpi || (ownOnly && !notLinked) // management: everyone; advisor: own row
-  const [rows, waiting, funnel, kpi, models, unknownCodes, sa, tss] = await Promise.all([
+  // This month's per-model targets from the Targets & Commitments sheet (model tab).
+  const nowMY = new Date(Date.now() + 8 * 3600_000)
+  const modelTargets = showKpi && supabaseConfigured
+    ? Object.fromEntries(((await supabase.from('model_targets').select('model_group,sales_target,order_target').eq('year', nowMY.getUTCFullYear()).eq('month', nowMY.getUTCMonth() + 1)).data ?? [])
+        .map((r: any) => [r.model_group, { sales: r.sales_target == null ? null : Number(r.sales_target), orders: r.order_target == null ? null : Number(r.order_target) }]))
+    : null
+  const [rows, waiting, funnel, kpi, models, unknownCodes, sa, tss, supply, ssiBySa] = await Promise.all([
     showMoney ? getRecords() : Promise.resolve([]),
     showMoney ? proposedCount() : Promise.resolve(0),
     notLinked ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
@@ -63,6 +72,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     showKpi ? unknownModelCodes() : Promise.resolve([]),
     showSa ? saCommitments(ownOnly ? user?.advisor_name : null) : Promise.resolve(null),
     showKpi ? getTssSummary().catch(e => { console.error('[KKH] tss:', e); return null }) : Promise.resolve(null),
+    showKpi ? modelSupply().catch(e => { console.error('[KKH] supply:', e); return null }) : Promise.resolve(null),
+    showKpi ? getSsiByAdvisor().catch(e => { console.error('[KKH] ssi by SA:', e); return null }) : Promise.resolve(null),
   ])
 
   // ── The Money row ───────────────────────────────────────────────
@@ -71,11 +82,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       .filter(r => r.category === cat && (!statuses || statuses.includes((r.status || '').toLowerCase())))
       .reduce((s, r) => s + Number(r.amount || 0), 0)
 
-  const cashIn = sum('cash_in', ['paid'])
-  const cashOut = sum('cash_out')
-  const net = cashIn - cashOut
-  // "Who owes me" = money-in that hasn't landed yet (incl. bank disbursements awaiting Admin's check).
+  // Bank money waiting = bank disbursements not yet confirmed received (Admin verifies the proof).
   const owed = sum('cash_in', ['waiting', 'overdue', 'unpaid', 'pending'])
+  const owedCars = rows.filter(r => r.category === 'cash_in' && ['waiting', 'overdue', 'unpaid', 'pending'].includes((r.status || '').toLowerCase())).length
 
   return (
     <>
@@ -104,22 +113,72 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {unknownCodes.slice(0, 6).map(u => `${u.code} (${u.n})`).join(', ')}{unknownCodes.length > 6 ? '…' : ''}. Add {unknownCodes.length > 1 ? 'them' : 'it'} to the Models tab.
             </div>
           ) : null}
-          <ModelBoard rows={models} tss={tss?.byGroup ?? null} tssTarget={tss?.target ?? 15} />
+          <ModelBoard rows={models} tss={tss?.byGroup ?? null} tssTarget={tss?.target ?? 15} monthTargets={modelTargets} supply={supply} monthLabel={new Date(Date.now() + 8 * 3600_000).toLocaleDateString('en-MY', { month: 'short', timeZone: 'UTC' })} />
         </div>
       ) : null}
 
       {/* ③ Advisor commitments — management sees all, an advisor sees their own */}
-      {sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}
+      {sa && sa.rows.length && showKpi ? (
+        <div className="tss-page">
+          <p className="rowlabel">Advisor commitments — {new Date(Date.UTC(sa.year, sa.month - 1, 1)).toLocaleDateString('en-MY', { month: 'short', timeZone: 'UTC' })} &amp; year to date</p>
+          <CommitBoard
+            monthLabel={new Date(Date.UTC(sa.year, sa.month - 1, 1)).toLocaleDateString('en-MY', { month: 'short', timeZone: 'UTC' })}
+            canViewAs={role === 'owner' || role === 'manager'}
+            targets={{ tss: tss?.target ?? 15, ssi: SSI_TARGET, nps: NPS_TARGET }}
+            entries={sa.rows.map(r => ({
+              short: r.short, full: r.full, toyotaId: r.toyotaId,
+              mtd: { sales: r.salesMtd, commit: r.commitMtd, expected: r.expectedToday, orders: r.ordersMtd, orderCommit: r.orderCommitMtd },
+              ytd: { sales: r.salesYtd, commit: r.commitYtd || null },
+              productivity: r.productivity, productivityTarget: r.productivityTarget, productivityPct: r.productivityPct, activeMonths: r.activeMonths, ytdProdTarget: r.ytdProdTarget,
+              openOrders: r.openOrders, matchedOrders: r.matchedOrders, forecast: r.forecast,
+              tssPct: tss?.byAdvisor[r.short]?.pct ?? null,
+              saSsi: ssiBySa?.[r.short]?.sa ?? null,
+              nps: ssiBySa?.[r.short]?.nps ?? null,
+            }))}
+          />
+        </div>
+      ) : sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}
 
       {/* Row 2 — the money + the 🙋 count (hidden from Advisors) */}
       {showMoney ? (<>
+      {/* The Money — Disbursement, FFS and one spare box are placeholders for the Owner's next build. */}
       <p className="rowlabel">The Money</p>
-      <div className="grid">
-        <Stat label="Cash In (received)" value={rm(cashIn)} />
-        <Stat label="Cash Out" value={rm(cashOut)} />
-        <Stat label="Net" value={rm(net)} />
-        <Stat label="Who Owes Me" value={rm(owed)} href="/cash-in" />
-        <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href={canApprove ? '/approvals' : undefined} />
+      <div className="kpi-grid">
+        <div className="kpi-card kpi-soon">
+          <p className="kpi-label">Disbursement</p>
+          <p className="kpi-soon-t">Coming soon</p>
+          <p className="kpi-foot">Bank money in / waiting</p>
+        </div>
+        <div className="kpi-card kpi-soon">
+          <p className="kpi-label">FFS carried</p>
+          <p className="kpi-soon-t">Coming soon</p>
+          <p className="kpi-foot">FFS stock &amp; cost</p>
+        </div>
+        <Link href="/cash-in" className={`kpi-card kpi-link ${owed > 0 ? 'behind' : 'ahead'}`}>
+          <p className="kpi-label">Bank money waiting</p>
+          <div className="kpi-main"><span className="kpi-pct">{rm(owed)}</span></div>
+          <p className="kpi-line"><b>{owedCars}</b> car{owedCars === 1 ? '' : 's'} — bank disbursement not yet confirmed</p>
+          <p className="kpi-foot">Open the Disbursement tab</p>
+        </Link>
+        {canApprove ? (
+          <Link href="/approvals" className={`kpi-card kpi-link ${waiting > 0 ? 'behind' : 'ahead'}`}>
+            <p className="kpi-label">🙋 Needs your YES</p>
+            <div className="kpi-main"><span className="kpi-pct">{waiting}</span></div>
+            <p className="kpi-line">approval{waiting === 1 ? '' : 's'} waiting</p>
+            <p className="kpi-foot">Open Approvals</p>
+          </Link>
+        ) : (
+          <div className={`kpi-card ${waiting > 0 ? 'behind' : 'ahead'}`}>
+            <p className="kpi-label">🙋 Needs your YES</p>
+            <div className="kpi-main"><span className="kpi-pct">{waiting}</span></div>
+            <p className="kpi-line">approval{waiting === 1 ? '' : 's'} waiting</p>
+          </div>
+        )}
+        <div className="kpi-card kpi-soon">
+          <p className="kpi-label">Spare</p>
+          <p className="kpi-soon-t">Reserved</p>
+          <p className="kpi-foot">For the next money measure</p>
+        </div>
       </div>
       </>) : null}
     </>

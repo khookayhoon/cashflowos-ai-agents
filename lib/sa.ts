@@ -10,6 +10,15 @@ export type SaRow = {
   commitMtd: number | null; salesMtd: number; orderCommitMtd: number | null; ordersMtd: number
   commitYtd: number; salesYtd: number; pctYtd: number | null
   productivity: number; productivityTarget: number | null
+  // YTD ranking = productivity vs the advisor's target (Master Reference: 4.5 cars/month; John 4.0)
+  activeMonths: number          // months since their first month in the commitments sheet; this month counted by days passed
+  productivityPct: number | null // productivity ÷ target × 100
+  ytdProdTarget: number | null   // target × active months (cars expected so far)
+  // MTD pace + pipeline (Dashboard commitments board)
+  expectedToday: number | null // monthly commit × days passed ÷ days in month
+  openOrders: number; matchedOrders: number // open bookings (RCO not invoiced) and those with a car matched
+  forecast: number // registered this month + bookings with a car matched
+  toyotaId: string | null
 }
 
 const nowMY = () => { const d = new Date(Date.now() + 8 * 3600_000); return { iso: d.toISOString().slice(0, 10), year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 } }
@@ -28,10 +37,13 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
     sales.push(...(data as any[]))
     if (data.length < 1000) break
   }
-  const [{ data: orders }, { data: targets }] = await Promise.all([
+  const [{ data: orders }, { data: targets }, { data: open }] = await Promise.all([
     supabase.from('dealer_orders').select('advisor_name,rco_date').eq('active', true).gte('rco_date', monthStart),
     supabase.from('sa_targets').select('month,short_name,sales_target,order_commit').eq('year', year).lte('month', month),
+    supabase.from('dealer_orders').select('advisor_name,matched_chassis').eq('active', true),
   ])
+  const day = Number(iso.slice(8, 10))
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
 
   const shortOfSale = (s: { advisor_code: string | null; advisor_name: string | null }) => adv.short(s.advisor_name, s.advisor_code)
   const monthsElapsed = month // Jan..this month
@@ -41,8 +53,10 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
     const tm = t.find((r: any) => r.month === month)
     const commitYtd = t.reduce((s: number, r: any) => s + Number(r.sales_target || 0), 0)
     const salesYtd = mine.length
-    // productivity: average cars per month over the months they had a commitment (≈ months active this year)
-    const activeMonths = Math.max(1, t.filter((r: any) => r.sales_target != null).length || monthsElapsed)
+    // Productivity: cars per month since their first month in the commitments sheet (John from April);
+    // the current month counts only for the days that have passed.
+    const firstMonth = Math.min(...t.filter((r: any) => r.sales_target != null).map((r: any) => Number(r.month)), monthsElapsed)
+    const activeMonths = Math.max(0.1, month - firstMonth + day / daysInMonth)
     return {
       short: p.short_name, full: p.full_name,
       commitMtd: tm?.sales_target != null ? Number(tm.sales_target) : null,
@@ -52,9 +66,18 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
       commitYtd, salesYtd,
       pctYtd: commitYtd ? Math.round((salesYtd / commitYtd) * 1000) / 10 : null,
       productivity: Math.round((salesYtd / activeMonths) * 10) / 10,
+      activeMonths: Math.round(activeMonths * 10) / 10,
+      productivityPct: p.productivity_target ? Math.round((salesYtd / activeMonths / p.productivity_target) * 1000) / 10 : null,
+      ytdProdTarget: p.productivity_target ? Math.round(p.productivity_target * activeMonths) : null,
       productivityTarget: p.productivity_target,
+      expectedToday: tm?.sales_target != null ? Math.round((Number(tm.sales_target) * day) / daysInMonth) : null,
+      openOrders: (open ?? []).filter((o: any) => adv.short(o.advisor_name) === p.short_name).length,
+      matchedOrders: (open ?? []).filter((o: any) => o.matched_chassis && adv.short(o.advisor_name) === p.short_name).length,
+      forecast: 0,
+      toyotaId: p.toyota_id,
     }
   })
+  for (const r of rows) r.forecast = r.salesMtd + r.matchedOrders
   if (onlyFullName) {
     const me = adv.short(onlyFullName)
     rows = rows.filter(r => r.short === me)

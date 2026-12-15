@@ -21,6 +21,7 @@ export type TssSummary = {
   bestPct: TssLine | null     // best ratio
   weakestPct: TssLine | null  // worst ratio
   belowTarget: number         // advisors under the target ratio
+  byAdvisor: Record<string, TssLine> // YTD per sales advisor (Short Name)
 }
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : null)
@@ -91,5 +92,6 @@ export async function getTssSummary(): Promise<TssSummary> {
     bestPct: by((a, b) => (b.pct ?? 0) - (a.pct ?? 0) || b.tss - a.tss),
     weakestPct: by((a, b) => (a.pct ?? 0) - (b.pct ?? 0) || a.tss - b.tss),
     belowTarget: ranked.filter(l => (l.pct ?? 0) < TSS_SHARE * 100).length,
+    byAdvisor: Object.fromEntries(ranked.map(l => [l.name, l])),
   }
 }

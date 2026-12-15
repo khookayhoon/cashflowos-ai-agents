@@ -16,6 +16,7 @@ export type KpiCard = KpiDef & {
   gapPoints: number | null     // score: YTD average − target
   latestGap: number | null     // score: latest − target
   oapTotal?: number | null     // sales only: full-year OAP from the OAP tab
+  extra?: ScoreExtra           // SSI / NPS: YTD previous month + detractors
   onTrack: boolean | null
 }
 
@@ -39,7 +40,14 @@ async function ytdVehicleSales(year: number, month: number): Promise<number[]> {
   return out.slice(0, month)
 }
 
-export type SalesSummary = { ytd: number; oap: number | null; mtd: number; mtdTarget: number | null }
+export type SalesSummary = {
+  ytd: number; oap: number | null; mtd: number; mtdTarget: number | null
+  expectedToday: number | null // month target × days passed ÷ days in month
+  day: number; daysInMonth: number
+  openOrders: number; matchedOrders: number // bookings in hand (RCO not invoiced) and those already matched to a car
+}
+
+export type ScoreExtra = { prev: { month: number; value: number | null } | null; detractors: number | null }
 
 export async function getScorecard(year = nowMY().year): Promise<{ year: number; month: number; cards: KpiCard[]; sales: SalesSummary }> {
   const now = nowMY()
@@ -97,11 +105,24 @@ export async function getScorecard(year = nowMY().year): Promise<{ year: number;
     const latest = ssi.latest && ssi.latest[k] != null ? { month: ssi.latest.month, value: ssi.latest[k] as number } : null
     const gap = target != null && actual != null ? Math.round((actual - target) * 100) / 100 : null
     const latestGap = target != null && latest ? Math.round((latest.value - target) * 100) / 100 : null
-    return { ...c, hasTarget: target != null, target, hasActual: actual != null, actual, latest, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0, source: `Toyota SSI export · ${ssi.ytd.n} surveys` }
+    const prevV = ssi.prevYtd ? (ssi.prevYtd[k] as number | null) : null
+    const extra: ScoreExtra = { prev: ssi.prevYtd ? { month: ssi.prevYtd.month, value: prevV } : null, detractors: k === 'nps' ? ssi.ytd.detractors : null }
+    return { ...c, extra, hasTarget: target != null, target, hasActual: actual != null, actual, latest, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0, source: `Toyota SSI export · ${ssi.ytd.n} surveys` }
   })
   // Sales boxes: YTD vs full-year OAP, and this month's sales (by registration) vs the month's Hiewa target.
   const mtdT = t.find(r => r.metric === 'oap_sales' && r.month === month)
-  const sales: SalesSummary = { ytd: salesByMonth.reduce((s, n) => s + n, 0), oap: oapTotal, mtd: salesByMonth[month - 1] ?? 0, mtdTarget: mtdT ? mtdT.target : null }
+  const d = new Date(Date.now() + 8 * 3600_000)
+  const day = year < now.year ? 31 : d.getUTCDate()
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const [{ count: openOrders }, { count: matchedOrders }] = await Promise.all([
+    supabase.from('dealer_orders').select('rco_no', { count: 'exact', head: true }).eq('active', true),
+    supabase.from('dealer_orders').select('rco_no', { count: 'exact', head: true }).eq('active', true).not('matched_chassis', 'is', null),
+  ])
+  const sales: SalesSummary = {
+    ytd: salesByMonth.reduce((s, n) => s + n, 0), oap: oapTotal, mtd: salesByMonth[month - 1] ?? 0, mtdTarget: mtdT ? mtdT.target : null,
+    expectedToday: mtdT ? Math.round((mtdT.target * Math.min(day, daysInMonth)) / daysInMonth) : null,
+    day: Math.min(day, daysInMonth), daysInMonth, openOrders: openOrders ?? 0, matchedOrders: matchedOrders ?? 0,
+  }
   return { year, month, cards: out, sales }
 }
 

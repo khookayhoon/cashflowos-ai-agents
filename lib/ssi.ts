@@ -110,10 +110,23 @@ export async function getSsiSummary() {
   const ytdRows = d.rows.filter(r => String(r.reg_date ?? '').startsWith(String(d.year)))
   const months = [...new Set(ytdRows.map(r => String(r.reg_date).slice(0, 7)))].sort()
   const latestMonth = [...months].reverse().find(m => !stillFilling(m, d.today)) ?? months[months.length - 1] ?? null
+  // YTD up to the previous registration month (e.g. YTD Nov) vs YTD now (YTD Dec).
+  const curMonth = months[months.length - 1] ?? null
+  const prevMonth = months.length > 1 ? months[months.length - 2] : null
   return {
     ytd: score(ytdRows),
+    ytdMonth: curMonth ? Number(curMonth.slice(5, 7)) : null,
+    prevYtd: prevMonth ? { month: Number(prevMonth.slice(5, 7)), ...score(ytdRows.filter(r => String(r.reg_date).slice(0, 7) <= prevMonth)) } : null,
     latest: latestMonth ? { month: Number(latestMonth.slice(5, 7)), ...score(ytdRows.filter(r => String(r.reg_date).startsWith(latestMonth))) } : null,
     targets: d.targets,
     hasData: ytdRows.length > 0,
   }
+}
+
+/** YTD SA SSI and NPS per advisor (Short Name) — for the Dashboard commitments board. */
+export async function getSsiByAdvisor(): Promise<Record<string, Score>> {
+  const d = await getSsiData()
+  const ytd = d.rows.filter(r => String(r.reg_date ?? '').startsWith(String(d.year)))
+  const names = [...new Set(ytd.map(r => r.advisor_short).filter(Boolean) as string[])]
+  return Object.fromEntries(names.map(n => [n, score(ytd.filter(r => r.advisor_short === n))]))
 }
