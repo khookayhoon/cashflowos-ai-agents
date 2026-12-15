@@ -335,16 +335,19 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
 
       const rows = pk.map(p => {
         const issuer = shortOf(p)
-        const team: TssTeam = issuer || isSalesTeamExtra(p.issued_by_name) ? 'sales' : 'service'
         const ours = ourSales.get(p.chassis_no)
+        // Blank "OR Issued By" on a car we sold: the customer bought TSS with the car, so it
+        // is a Sales case for the advisor who sold the car (Owner, 15 Dec 2026 — e.g. MBW3388).
+        const blankIssuer = !String(p.issued_by_name ?? '').trim()
+        const team: TssTeam = issuer || isSalesTeamExtra(p.issued_by_name) || (blankIssuer && !!ours) ? 'sales' : 'service'
         // Sales staff who key in receipts for advisors (tss-rules SALES_TEAM_EXTRA): credit the
         // advisor who sold the car; for a car from another dealer the credit stays with them.
         const carAdvisor = ours ? (ours.advisor_code && byId.get(String(ours.advisor_code).trim())) || (ours.advisor_name && byName.get(ours.advisor_name.trim().toUpperCase())) || null : null
-        const viaStaff = !issuer && team === 'sales' && !!carAdvisor
+        const viaStaff = !issuer && team === 'sales' && !!carAdvisor // keyed in by sales staff, or blank issuer
         const short = issuer ?? (viaStaff ? carAdvisor : null)
         const credit = short ?? p.issued_by_name ?? null
         const creditFull = viaStaff ? ours!.advisor_name : p.issued_by_name
-        const keyedBy = viaStaff ? p.issued_by_name : null
+        const keyedBy = viaStaff ? (p.issued_by_name || '(blank in report)') : null
         const ourRegYear = ours?.reg_date ? Number(ours.reg_date.slice(0, 4)) : null
         const regYear = p.reg_year ?? ourRegYear
         const flags: TssFlag[] = []

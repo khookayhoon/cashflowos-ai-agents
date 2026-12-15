@@ -4,6 +4,8 @@
 //      – Sales team  = every sales advisor in the Master Reference sheet, plus the
 //                      sales staff listed below (they aren't advisors but sell TSS)
 //      – Service team = everyone else (Service / Aftersales counter)
+//    A blank issuer on a car we sold = bought together with the car → Sales, credited to
+//    the advisor who sold the car.
 //    So a car our advisor sold in May whose TSS was bought at Service in October is a
 //    Service case; a car bought at another dealer whose TSS our advisor sold is a Sales case.
 //  • A Sales-team package counts toward a year only when the car was REGISTERED in that
