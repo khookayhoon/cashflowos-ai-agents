@@ -15,11 +15,11 @@ import { dmy } from '@/lib/fmt-date'
 export const dynamic = 'force-dynamic'
 
 const MONTH = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-MY', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-const f1 = (v: number | null) => (v == null ? '—' : Number.isInteger(v) ? String(v) : v.toFixed(1))
+const f1 = (v: number | null) => (v == null ? '—' : v.toFixed(2)) // 2 decimal places throughout
 const delta = (a: number | null, b: number | null) => {
   if (a == null || b == null) return ''
-  const d = Math.round((a - b) * 10) / 10
-  return d === 0 ? ' (no change)' : ` (${d > 0 ? '+' : ''}${d})`
+  const d = Math.round((a - b) * 100) / 100
+  return d === 0 ? ' (no change)' : ` (${d > 0 ? '+' : ''}${d.toFixed(2)})`
 }
 
 export default async function SsiNps({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
@@ -41,7 +41,11 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
 
   // Monthly (registration month)
   const months = [...new Set(ytdRows.map(r => String(r.reg_date).slice(0, 7)))].sort()
-  const byMonth = months.map(m => ({ m, s: score(ytdRows.filter(r => String(r.reg_date).startsWith(m))) }))
+  const byMonth = months.map(m => ({
+    m,
+    s: score(ytdRows.filter(r => String(r.reg_date).startsWith(m))),
+    acc: score(ytdRows.filter(r => String(r.reg_date).slice(0, 7) <= m)), // accumulated YTD up to this month
+  }))
 
   // Advisors (Master Reference role "Sales Advisor")
   const isAdvisor = (n: string) => /advisor/i.test(adv.byShort.get(n.toUpperCase())?.role ?? '')
@@ -129,16 +133,19 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
           <p className="rowlabel">By registration month</p>
           <table className="tbl">
             <thead>
-              <tr><th>Month</th><th>Surveys</th><th>Outlet SSI</th><th>SA SSI</th><th>NPS</th><th>Promoters</th><th>Passives</th><th>Detractors</th><th></th></tr>
+              <tr><th>Month</th><th>Surveys</th><th>Outlet SSI</th><th className="acc">YTD to date</th><th>SA SSI</th><th className="acc">YTD to date</th><th>NPS</th><th className="acc">YTD to date</th><th>Promoters</th><th>Passives</th><th>Detractors</th><th></th></tr>
             </thead>
             <tbody>
-              {byMonth.map(({ m, s }) => (
+              {byMonth.map(({ m, s, acc }) => (
                 <tr key={m}>
                   <td data-label="Month"><b>{MONTH(m)}</b></td>
                   <td data-label="Surveys">{s.n}</td>
                   <td data-label="Outlet SSI" style={targets.ssi != null && (s.ssi ?? 0) < targets.ssi ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.ssi)}</td>
+                  <td data-label="Outlet SSI YTD to date" className="acc">{f1(acc.ssi)}</td>
                   <td data-label="SA SSI" style={targets.sa != null && (s.sa ?? 0) < targets.sa ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.sa)}</td>
+                  <td data-label="SA SSI YTD to date" className="acc">{f1(acc.sa)}</td>
                   <td data-label="NPS" style={targets.nps != null && (s.nps ?? 0) < targets.nps ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.nps)}</td>
+                  <td data-label="NPS YTD to date" className="acc">{f1(acc.nps)}</td>
                   <td data-label="Promoters">{s.promoters}</td>
                   <td data-label="Passives">{s.passives}</td>
                   <td data-label="Detractors" style={s.detractors ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{s.detractors}</td>
@@ -149,8 +156,11 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
                 <td data-label="Month"><b>YTD</b></td>
                 <td data-label="Surveys"><b>{ytd.n}</b></td>
                 <td data-label="Outlet SSI"><b>{f1(ytd.ssi)}</b></td>
+                <td className="acc"></td>
                 <td data-label="SA SSI"><b>{f1(ytd.sa)}</b></td>
+                <td className="acc"></td>
                 <td data-label="NPS"><b>{f1(ytd.nps)}</b></td>
+                <td className="acc"></td>
                 <td data-label="Promoters"><b>{ytd.promoters}</b></td>
                 <td data-label="Passives"><b>{ytd.passives}</b></td>
                 <td data-label="Detractors"><b>{ytd.detractors}</b></td>
@@ -161,10 +171,10 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
 
           {advNames.length ? (
             <>
-              <p className="rowlabel">By advisor — SA SSI and NPS (MTD = {MONTH(month)} registrations{filling ? ', still filling' : ''})</p>
+              <p className="rowlabel">By advisor — SA SSI and NPS (MTD = {MONTH(month)} registrations{filling ? ', still filling' : ''}) · YTD dotted line = outlet YTD average</p>
               <div className="tss-boards">
-                <ScoreBoard title="SA SSI" entries={entries('sa')} target={targets.sa} me={seeAll ? null : adv.short(user.advisor_name)} />
-                <ScoreBoard title="NPS" entries={entries('nps')} target={targets.nps} me={seeAll ? null : adv.short(user.advisor_name)} />
+                <ScoreBoard title="SA SSI" entries={entries('sa')} target={targets.sa} benchmark={ytd.sa} me={seeAll ? null : adv.short(user.advisor_name)} />
+                <ScoreBoard title="NPS" entries={entries('nps')} target={targets.nps} benchmark={ytd.nps} me={seeAll ? null : adv.short(user.advisor_name)} />
               </div>
             </>
           ) : null}

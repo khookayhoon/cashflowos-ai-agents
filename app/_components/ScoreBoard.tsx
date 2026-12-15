@@ -31,6 +31,7 @@ export default function ScoreBoard({
   me,
   defaultTab = 'ytd',
   note,
+  benchmark,
 }: {
   title: string
   entries: ScoreEntry[]
@@ -39,6 +40,7 @@ export default function ScoreBoard({
   me?: string | null
   defaultTab?: 'mtd' | 'ytd'
   note?: string | null
+  benchmark?: number | null // YTD only: outlet YTD average, drawn as a dotted line; rows under it show red
 }) {
   const [tab, setTab] = useState<'mtd' | 'ytd'>(defaultTab)
   const ranked = [...entries].sort((a, b) => {
@@ -55,12 +57,15 @@ export default function ScoreBoard({
     return ranked.findIndex(x => x[tab].value === e[tab].value && x[tab].n === e[tab].n) + 1
   }
   const myIdx = me ? ranked.findIndex(e => e.key.toUpperCase() === me.toUpperCase()) : -1
-  const fmt = (v: number | null) => (v == null ? '—' : `${Number.isInteger(v) ? v : v.toFixed(1)}${unit}`)
+  const fmt = (v: number | null) => (v == null ? '—' : `${v.toFixed(2)}${unit}`)
+  const bench = tab === 'ytd' && benchmark != null ? benchmark : null
+  // The benchmark line goes above the first ranked row that scores below the YTD average.
+  const lineAt = bench == null ? -1 : ranked.findIndex(e => e[tab].value != null && (e[tab].value as number) < bench)
 
   const Row = ({ e, i, mine }: { e: ScoreEntry; i: number; mine?: boolean }) => {
     const r = rankOf(i)
     const v = e[tab]
-    const below = target != null && v.value != null && v.value < target
+    const below = v.value != null && ((target != null && v.value < target) || (bench != null && v.value < bench))
     const cls = ['lb-row']
     if (!mine && r != null && r <= 3) cls.push(`lb-top${r}`)
     else if (i % 2 === 0) cls.push('lb-band')
@@ -95,7 +100,21 @@ export default function ScoreBoard({
         <span className="lb-title">{title}{target != null ? ` · target ${fmt(target)}` : ''}</span>
       </header>
       {note && tab === 'mtd' ? <p className="lb-note">{note}</p> : null}
-      <div>{ranked.map((e, i) => <Row key={e.key} e={e} i={i} />)}</div>
+      <div>
+        {ranked.map((e, i) => (
+          <div key={e.key}>
+            {i === lineAt ? (
+              <div className="lb-bench" role="separator">
+                <span>YTD average {fmt(bench)} — below this line is falling behind</span>
+              </div>
+            ) : null}
+            <Row e={e} i={i} />
+          </div>
+        ))}
+        {bench != null && lineAt === -1 ? (
+          <div className="lb-bench" role="separator"><span>YTD average {fmt(bench)} — everyone is at or above it</span></div>
+        ) : null}
+      </div>
       {myIdx >= 0 ? (
         <div className="lb-you"><Row e={ranked[myIdx]} i={myIdx} mine /></div>
       ) : null}

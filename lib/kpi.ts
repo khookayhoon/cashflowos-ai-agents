@@ -92,8 +92,8 @@ export async function getScorecard(year = nowMY().year): Promise<{ year: number;
     if (!k || !ssi?.hasData) return c
     const actual = ssi.ytd[k]
     const latest = ssi.latest && ssi.latest[k] != null ? { month: ssi.latest.month, value: ssi.latest[k] as number } : null
-    const gap = c.target != null && actual != null ? Math.round((actual - c.target) * 10) / 10 : null
-    const latestGap = c.target != null && latest ? Math.round((latest.value - c.target) * 10) / 10 : null
+    const gap = c.target != null && actual != null ? Math.round((actual - c.target) * 100) / 100 : null
+    const latestGap = c.target != null && latest ? Math.round((latest.value - c.target) * 100) / 100 : null
     return { ...c, hasActual: actual != null, actual, latest, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0, source: `Toyota SSI export · ${ssi.ytd.n} surveys` }
   })
   return { year, month, cards: out }

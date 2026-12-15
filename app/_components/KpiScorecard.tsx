@@ -5,7 +5,8 @@ import { MONTHS } from '@/lib/kpi-defs'
 
 // Dashboard KPI scorecard (Owner / Manager / Executive). Pure presentation.
 const n = (v: number | null | undefined) => (v == null ? '—' : Number(v).toLocaleString('en-MY'))
-const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toLocaleString('en-MY')}`
+const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
+const d2 = (v: number | null | undefined) => (v == null ? '—' : Number(v).toFixed(2)) // SSI / NPS scores: 2 decimals
 
 export default function KpiScorecard({ cards, month, canEdit, tss }: { cards: KpiCard[]; month: number; canEdit: boolean; tss?: TssSummary | null }) {
   const noTargets = cards.every(c => !c.hasTarget)
@@ -54,9 +55,9 @@ export default function KpiScorecard({ cards, month, canEdit, tss }: { cards: Kp
                   <span className="kpi-pct">{c.gapPoints == null ? '—' : `${signed(c.gapPoints)} pts`}</span>
                   <span className="kpi-sub">YTD avg vs target</span>
                 </div>
-                <p className="kpi-line">YTD avg <b>{n(c.actual)}</b> · Target <b>{n(c.target)}</b></p>
+                <p className="kpi-line">YTD avg <b>{d2(c.actual)}</b> · Target <b>{d2(c.target)}</b></p>
                 <p className="kpi-foot">
-                  {c.latest ? <>Latest ({MONTHS[c.latest.month - 1]}): <b>{n(c.latest.value)}</b>{c.latestGap != null ? ` (${signed(c.latestGap)} pts)` : ''}</> : null}
+                  {c.latest ? <>Latest ({MONTHS[c.latest.month - 1]}): <b>{d2(c.latest.value)}</b>{c.latestGap != null ? ` (${signed(c.latestGap)} pts)` : ''}</> : null}
                 </p>
               </>
             )}

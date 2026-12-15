@@ -426,9 +426,9 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       const shortOf = (r: SsiResponse) => (r.staff_id && byId.get(r.staff_id.trim())) || (r.staff_name && byName.get(r.staff_name.trim().toUpperCase())) || null
       const score = (rows: SsiResponse[]) => {
         const n = rows.length
-        const avg = (k: 'ssi' | 'sa') => { const v = rows.map(r => r[k]).filter((x): x is number => x != null); return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : null }
+        const avg = (k: 'ssi' | 'sa') => { const v = rows.map(r => r[k]).filter((x): x is number => x != null); return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 100) / 100 : null }
         const p = rows.filter(r => (r.nps ?? -1) >= 9).length, d = rows.filter(r => r.nps != null && r.nps <= 6).length
-        return { n, ssi: avg('ssi'), sa: avg('sa'), nps: n ? Math.round(((p - d) / n) * 1000) / 10 : null, promoters: p, passives: n - p - d, detractors: d }
+        return { n, ssi: avg('ssi'), sa: avg('sa'), nps: n ? Math.round(((p - d) / n) * 10000) / 100 : null, promoters: p, passives: n - p - d, detractors: d }
       }
 
       // Snapshots — one per export, so the page can show "since the previous export".

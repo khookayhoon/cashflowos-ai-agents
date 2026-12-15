@@ -32,7 +32,8 @@ export type SsiRow = {
 export type Score = { n: number; ssi: number | null; sa: number | null; nps: number | null; promoters: number; passives: number; detractors: number }
 export type Snapshot = { exported_at: string | null; last_reg: string | null; n: number; ssi: number | null; sa: number | null; nps: number | null; file: string }
 
-const r1 = (x: number) => Math.round(x * 10) / 10
+// SSI, SA SSI and NPS are shown to 2 decimal places.
+const r1 = (x: number) => Math.round(x * 100) / 100
 
 export function score(rows: SsiRow[]): Score {
   const n = rows.length
