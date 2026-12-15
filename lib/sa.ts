@@ -20,9 +20,10 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
   const adv = await getAdvisors()
   const people = adv.list.filter(a => a.active && !/house/i.test(a.role ?? '') && a.short_name.toUpperCase() !== 'OFFICE')
 
-  const sales: { advisor_code: string | null; advisor_name: string | null; invoice_date: string }[] = []
+  // A sale counts in the month the car was REGISTERED.
+  const sales: { advisor_code: string | null; advisor_name: string | null; reg_date: string }[] = []
   for (let a = 0; ; a += 1000) {
-    const { data, error } = await supabase.from('dealer_sales').select('chassis_no,advisor_code,advisor_name,invoice_date').gte('invoice_date', `${year}-01-01`).order('chassis_no').range(a, a + 999)
+    const { data, error } = await supabase.from('dealer_sales').select('chassis_no,advisor_code,advisor_name,reg_date').gte('reg_date', `${year}-01-01`).lte('reg_date', `${year}-12-31`).order('chassis_no').range(a, a + 999)
     if (error || !data) break
     sales.push(...(data as any[]))
     if (data.length < 1000) break
@@ -45,7 +46,7 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
     return {
       short: p.short_name, full: p.full_name,
       commitMtd: tm?.sales_target != null ? Number(tm.sales_target) : null,
-      salesMtd: mine.filter(s => s.invoice_date >= monthStart).length,
+      salesMtd: mine.filter(s => s.reg_date >= monthStart).length,
       orderCommitMtd: tm?.order_commit != null ? Number(tm.order_commit) : null,
       ordersMtd: (orders ?? []).filter((o: any) => adv.short(o.advisor_name) === p.short_name).length,
       commitYtd, salesYtd,

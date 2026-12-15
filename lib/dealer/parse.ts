@@ -321,7 +321,10 @@ export function parseVehicleSales(buf: Bin, opts: SinceOpts = {}): VehicleSaleRo
     const chassis = toStr(g('chassis_no'))
     if (!chassis) continue
     const invoice_date = toDate(g('invoice_date'))
-    if (!invoice_date || invoice_date < since) continue
+    // Sales count by REGISTRATION date: keep a car invoiced before `since` (e.g. late
+    // December) when it was registered on/after `since`.
+    const regDate = toDate(g('reg_date'))
+    if (!invoice_date || (invoice_date < since && !(regDate && regDate >= since))) continue
     out.push({
       chassis_no: chassis.toUpperCase(),
       invoice_date,
@@ -380,7 +383,10 @@ export function parseSalesRegister(buf: Bin, opts: SinceOpts = {}): RegisterRow[
     const chassis = toStr(row[SR.chassis_no])
     if (!chassis) continue
     const invoice_date = toDate(row[SR.invoice_date])
-    if (!invoice_date || invoice_date < since) continue
+    // Keep two months before `since` so a late-December invoice registered in January
+    // still finds its register details (the Vehicle Sales report decides which cars count).
+    const regSince = new Date(Date.parse(since + 'T00:00:00Z') - 62 * 86400_000).toISOString().slice(0, 10)
+    if (!invoice_date || invoice_date < regSince) continue
     out.push({
       chassis_no: chassis.toUpperCase(),
       invoice_no: toStr(row[SR.invoice_no]),

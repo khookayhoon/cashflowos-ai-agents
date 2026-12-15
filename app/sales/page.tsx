@@ -50,12 +50,14 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   const today = todayKL()
   const year = today.slice(0, 4)
   const thisMonth = today.slice(0, 7)
-  const ytd = all.filter(s => (s.invoice_date ?? '').startsWith(year)).length
-  const mtd = all.filter(s => (s.invoice_date ?? '').startsWith(thisMonth)).length
+  // A sale counts in the month the car was REGISTERED (invoice date if not registered yet).
+  const saleDate = (s: (typeof all)[number]) => s.reg_date ?? s.invoice_date ?? ''
+  const ytd = all.filter(s => saleDate(s).startsWith(year)).length
+  const mtd = all.filter(s => saleDate(s).startsWith(thisMonth)).length
   const financed = all.filter(s => s.financed).length
   const awaiting = all.filter(s => s.disbursement === 'awaiting' || s.disbursement === 'submitted').length
 
-  const months = [...new Set(all.map(s => (s.invoice_date ?? '').slice(0, 7)).filter(Boolean))].sort().reverse()
+  const months = [...new Set(all.map(s => saleDate(s).slice(0, 7)).filter(Boolean))].sort().reverse()
   const filtered = filterSales(all, { q, month }).map(s => ({ ...s, group: groupOf(groupMap, s.model_code) }))
   const modelCounts = emptyCounts()
   for (const s of filtered) modelCounts[s.group]++

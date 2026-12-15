@@ -44,12 +44,12 @@ export async function modelBreakdown(advisorName?: string | null): Promise<Model
   const byAdv = (q: any) => (advisorName ? q.ilike('advisor_name', advisorName) : q)
 
   for (let a = 0; ; a += 1000) {
-    const { data, error } = await byAdv(supabase.from('dealer_sales').select('chassis_no,model_code,invoice_date').gte('invoice_date', `${year}-01-01`)).order('chassis_no').range(a, a + 999)
+    const { data, error } = await byAdv(supabase.from('dealer_sales').select('chassis_no,model_code,reg_date').gte('reg_date', `${year}-01-01`).lte('reg_date', `${year}-12-31`)).order('chassis_no').range(a, a + 999)
     if (error || !data) break
     for (const s of data as any[]) {
       const r = rows.get(groupOf(map, s.model_code))!
       r.salesYtd++
-      if (s.invoice_date >= start) r.salesMtd++
+      if (s.reg_date >= start) r.salesMtd++
     }
     if (data.length < 1000) break
   }

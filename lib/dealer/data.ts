@@ -225,7 +225,7 @@ export function filterSales<T extends Omit<DealerSale, 'customer_ref'>>(rows: T[
   const q = opts.q?.trim().toLowerCase()
   const month = opts.month && /^\d{4}-\d{2}$/.test(opts.month) ? opts.month : null
   return rows.filter(r => {
-    if (month && !(r.invoice_date ?? '').startsWith(month)) return false
+    if (month && !(r.reg_date ?? r.invoice_date ?? '').startsWith(month)) return false
     if (!q) return true
     return [r.model_code, r.customer_name, r.reg_no, r.chassis_no, r.advisor_name, r.invoice_no, r.colour]
       .some(v => (v ?? '').toLowerCase().includes(q))

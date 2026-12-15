@@ -24,15 +24,15 @@ export function nowMY() {
 }
 
 async function ytdVehicleSales(year: number, month: number): Promise<number[]> {
-  // monthly counts of invoiced cars, Jan..month
+  // monthly counts of cars sold, Jan..month — a sale counts in the month the car was REGISTERED
   const out = Array(12).fill(0) as number[]
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
-      .from('dealer_sales').select('invoice_date')
-      .gte('invoice_date', `${year}-01-01`).lte('invoice_date', `${year}-12-31`)
+      .from('dealer_sales').select('reg_date')
+      .gte('reg_date', `${year}-01-01`).lte('reg_date', `${year}-12-31`)
       .range(from, from + 999)
     if (error || !data) break
-    for (const r of data) if (r.invoice_date) out[Number(String(r.invoice_date).slice(5, 7)) - 1]++
+    for (const r of data) if (r.reg_date) out[Number(String(r.reg_date).slice(5, 7)) - 1]++
     if (data.length < 1000) break
   }
   return out.slice(0, month)

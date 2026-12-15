@@ -44,8 +44,10 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const serviceTss = counted.filter(r => r.meta?.team === 'service')
   const excluded = thisYear.filter(r => !r.meta?.counts)
 
-  const carsY = sales.filter(s => (s.invoice_date ?? '').startsWith(year))
-  const carsM = carsY.filter(s => (s.invoice_date ?? '').startsWith(month))
+  // Cars sold count by REGISTRATION date (invoice date if not registered yet).
+  const soldOn = (s: (typeof sales)[number]) => s.reg_date ?? s.invoice_date ?? ''
+  const carsY = sales.filter(s => soldOn(s).startsWith(year))
+  const carsM = carsY.filter(s => soldOn(s).startsWith(month))
   const tssM = salesTss.filter(r => orDate(r).startsWith(month))
 
   // By model group
@@ -53,7 +55,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   for (const s of carsY) {
     const l = byModel.get(groupOf(groupMap, s.model_code))!
     l.carsY++
-    if ((s.invoice_date ?? '').startsWith(month)) l.carsM++
+    if (soldOn(s).startsWith(month)) l.carsM++
   }
   for (const r of salesTss) {
     const l = byModel.get(groupOf(groupMap, r.meta?.model_code))!
@@ -68,7 +70,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   for (const s of carsY) {
     const l = get(adv.short(s.advisor_name, s.advisor_code))
     l.carsY++
-    if ((s.invoice_date ?? '').startsWith(month)) l.carsM++
+    if (soldOn(s).startsWith(month)) l.carsM++
   }
   for (const r of salesTss) {
     const l = get(String(r.meta?.advisor ?? '—'))

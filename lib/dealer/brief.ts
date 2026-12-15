@@ -52,7 +52,7 @@ export async function buildDealerBrief(sync: SyncInfo, prev: BriefSnapshot | nul
     all<any>(errs, 'cash in', (a, b) => supabase.from('records').select('id,amount,created_at,meta').eq('category', 'cash_in').eq('status', 'waiting').order('id').range(a, b)),
     supabase.from('payment_proofs').select('id', { count: 'exact', head: true }).eq('status', 'submitted').then(r => checked(errs, 'proofs', r)),
     supabase.from('agent_actions').select('id', { count: 'exact', head: true }).eq('status', 'proposed').then(r => checked(errs, 'approvals', r)),
-    supabase.from('dealer_sales').select('chassis_no', { count: 'exact', head: true }).eq('invoice_date', yesterday).then(r => checked(errs, 'sales', r)),
+    supabase.from('dealer_sales').select('chassis_no', { count: 'exact', head: true }).eq('reg_date', yesterday).then(r => checked(errs, 'sales', r)),
   ])
 
   const [booked, matched, invoicedMonth, registeredMonth] = funnel.stages.map(s => s.value)
