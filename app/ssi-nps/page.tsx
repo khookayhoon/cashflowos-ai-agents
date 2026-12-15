@@ -85,16 +85,36 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
   ]
   const listed = (lists.find(l => l[0] === show) ?? lists[0])[2].slice().sort((a, b) => String(b.reg_date).localeCompare(String(a.reg_date)))
 
-  const tk = (s: Score, label: string, k: 'ssi' | 'sa' | 'nps', target: number | null, sub: string) => {
-    const v = s[k]
+  // Boxes 1–3: YTD to last month vs YTD now vs target.
+  const curM = months[months.length - 1] ?? month
+  const prevM = months.length > 1 ? months[months.length - 2] : null
+  const prevAcc = prevM ? score(ytdRows.filter(r => String(r.reg_date).slice(0, 7) <= prevM)) : null
+  const SHORT = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-MY', { month: 'short', timeZone: 'UTC' })
+  const tk = (label: string, k: 'ssi' | 'sa' | 'nps', target: number | null, foot: string) => {
+    const v = ytd[k]
     const below = target != null && v != null && v < target
+    const gap = target != null && v != null ? Math.round((v - target) * 100) / 100 : null
     return (
       <div className={`tk${below ? ' tk-below' : ''}`}>
         <p className="tk-l">{label}</p>
         <p className="tk-v">{f1(v)}</p>
-        <p className="tk-s">{sub}{target != null ? ` · target ${f1(target)}` : ''}</p>
+        <table className="tk-cmp">
+          <tbody>
+            {prevAcc ? <tr><td>YTD {SHORT(prevM!)}</td><td>{f1(prevAcc[k])}</td></tr> : null}
+            <tr><td><b>YTD {SHORT(curM)}</b></td><td><b>{f1(v)}</b>{prevAcc ? <span className="tk-d">{delta(v, prevAcc[k])}</span> : null}</td></tr>
+            <tr><td>Target</td><td>{f1(target)}{gap != null ? <span className={`tk-d${gap < 0 ? ' neg' : ''}`}> ({gap >= 0 ? '+' : ''}{gap.toFixed(2)})</span> : null}</td></tr>
+          </tbody>
+        </table>
+        <p className="tk-s">{foot}</p>
       </div>
     )
+  }
+
+  // Detractor SA names per registration month.
+  const detractorSAs = (rs: SsiRow[]) => {
+    const c = new Map<string, number>()
+    for (const r of rs) if (r.nps != null && r.nps <= 6) { const n = r.advisor_short ?? r.advisor ?? '—'; c.set(n, (c.get(n) ?? 0) + 1) }
+    return [...c].sort((a, b) => b[1] - a[1]).map(([n, k]) => (k > 1 ? `${n} ×${k}` : n)).join(', ')
   }
 
   return (
@@ -111,9 +131,9 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
       ) : (
         <>
           <div className="tss-kpis">
-            {tk(ytd, `Outlet SSI YTD`, 'ssi', targets.ssi, `${ytd.n} surveys`)}
-            {tk(ytd, `SA SSI YTD`, 'sa', targets.sa, `average SA Scoring`)}
-            {tk(ytd, `NPS YTD`, 'nps', targets.nps, `${ytd.promoters} promoters · ${ytd.passives} passives · ${ytd.detractors} detractors`)}
+            {tk('Outlet SSI', 'ssi', targets.ssi, `${ytd.n} surveys · Toyota target ${f1(targets.ssi)}`)}
+            {tk('SA SSI', 'sa', targets.sa, `average SA Scoring · Toyota target ${f1(targets.sa)}`)}
+            {tk('NPS', 'nps', targets.nps, `${ytd.promoters} promoters · ${ytd.passives} passives · ${ytd.detractors} detractors`)}
             <div className={`tk${mtd.nps != null && targets.nps != null && mtd.nps < targets.nps ? ' tk-below' : ''}`}>
               <p className="tk-l">{MONTH(month)} so far{filling ? ' (still filling)' : ''}</p>
               <p className="tk-v">{mtd.n ? `${f1(mtd.ssi)} / ${f1(mtd.nps)}` : '—'}</p>
@@ -133,7 +153,7 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
           <p className="rowlabel">By registration month</p>
           <table className="tbl">
             <thead>
-              <tr><th>Month</th><th>Surveys</th><th>Outlet SSI</th><th className="acc">YTD to date</th><th>SA SSI</th><th className="acc">YTD to date</th><th>NPS</th><th className="acc">YTD to date</th><th>Promoters</th><th>Passives</th><th>Detractors</th><th></th></tr>
+              <tr><th>Month</th><th>Surveys</th><th>Outlet SSI</th><th className="acc">YTD</th><th>SA SSI</th><th className="acc">YTD</th><th>NPS</th><th className="acc">YTD</th><th>Promoters</th><th>Passives</th><th>Detractors</th><th></th></tr>
             </thead>
             <tbody>
               {byMonth.map(({ m, s, acc }) => (
@@ -141,29 +161,32 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
                   <td data-label="Month"><b>{MONTH(m)}</b></td>
                   <td data-label="Surveys">{s.n}</td>
                   <td data-label="Outlet SSI" style={targets.ssi != null && (s.ssi ?? 0) < targets.ssi ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.ssi)}</td>
-                  <td data-label="Outlet SSI YTD to date" className="acc">{f1(acc.ssi)}</td>
+                  <td data-label="Outlet SSI YTD" className="acc">{f1(acc.ssi)}</td>
                   <td data-label="SA SSI" style={targets.sa != null && (s.sa ?? 0) < targets.sa ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.sa)}</td>
-                  <td data-label="SA SSI YTD to date" className="acc">{f1(acc.sa)}</td>
+                  <td data-label="SA SSI YTD" className="acc">{f1(acc.sa)}</td>
                   <td data-label="NPS" style={targets.nps != null && (s.nps ?? 0) < targets.nps ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.nps)}</td>
-                  <td data-label="NPS YTD to date" className="acc">{f1(acc.nps)}</td>
+                  <td data-label="NPS YTD" className="acc">{f1(acc.nps)}</td>
                   <td data-label="Promoters">{s.promoters}</td>
                   <td data-label="Passives">{s.passives}</td>
-                  <td data-label="Detractors" style={s.detractors ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{s.detractors}</td>
+                  <td data-label="Detractors">
+                    <span style={s.detractors ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{s.detractors}</span>
+                    {s.detractors ? <span className="det-sa"> {detractorSAs(ytdRows.filter(r => String(r.reg_date).startsWith(m)))}</span> : null}
+                  </td>
                   <td data-label="">{stillFilling(m, today) ? <span className="pill waiting">still filling</span> : null}</td>
                 </tr>
               ))}
               <tr>
                 <td data-label="Month"><b>YTD</b></td>
                 <td data-label="Surveys"><b>{ytd.n}</b></td>
-                <td data-label="Outlet SSI"><b>{f1(ytd.ssi)}</b></td>
-                <td className="acc"></td>
-                <td data-label="SA SSI"><b>{f1(ytd.sa)}</b></td>
-                <td className="acc"></td>
-                <td data-label="NPS"><b>{f1(ytd.nps)}</b></td>
-                <td className="acc"></td>
+                <td data-label="Outlet SSI"></td>
+                <td data-label="Outlet SSI YTD" className="acc"><b>{f1(ytd.ssi)}</b></td>
+                <td data-label="SA SSI"></td>
+                <td data-label="SA SSI YTD" className="acc"><b>{f1(ytd.sa)}</b></td>
+                <td data-label="NPS"></td>
+                <td data-label="NPS YTD" className="acc"><b>{f1(ytd.nps)}</b></td>
                 <td data-label="Promoters"><b>{ytd.promoters}</b></td>
                 <td data-label="Passives"><b>{ytd.passives}</b></td>
-                <td data-label="Detractors"><b>{ytd.detractors}</b></td>
+                <td data-label="Detractors"><b>{ytd.detractors}</b>{ytd.detractors ? <span className="det-sa"> {detractorSAs(ytdRows)}</span> : null}</td>
                 <td></td>
               </tr>
             </tbody>
@@ -171,7 +194,7 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
 
           {advNames.length ? (
             <>
-              <p className="rowlabel">By advisor — SA SSI and NPS (MTD = {MONTH(month)} registrations{filling ? ', still filling' : ''}) · YTD dotted line = outlet YTD average</p>
+              <p className="rowlabel">By advisor — SA SSI and NPS (MTD = {MONTH(month)} registrations{filling ? ', still filling' : ''}) · dotted lines: target and (YTD) outlet average</p>
               <div className="tss-boards">
                 <ScoreBoard title="SA SSI" entries={entries('sa')} target={targets.sa} benchmark={ytd.sa} me={seeAll ? null : adv.short(user.advisor_name)} />
                 <ScoreBoard title="NPS" entries={entries('nps')} target={targets.nps} benchmark={ytd.nps} me={seeAll ? null : adv.short(user.advisor_name)} />

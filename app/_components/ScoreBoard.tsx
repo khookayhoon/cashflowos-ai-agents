@@ -59,13 +59,26 @@ export default function ScoreBoard({
   const myIdx = me ? ranked.findIndex(e => e.key.toUpperCase() === me.toUpperCase()) : -1
   const fmt = (v: number | null) => (v == null ? '—' : `${v.toFixed(2)}${unit}`)
   const bench = tab === 'ytd' && benchmark != null ? benchmark : null
-  // The benchmark line goes above the first ranked row that scores below the YTD average.
-  const lineAt = bench == null ? -1 : ranked.findIndex(e => e[tab].value != null && (e[tab].value as number) < bench)
+  // Dotted lines: the target (both tabs, red) and the outlet YTD average (YTD tab, grey).
+  // Each goes above the first ranked row that scores below it; if nobody is below, at the end.
+  const lines = [
+    target != null ? { key: 'target', value: target, cls: 'lb-bench', text: `Target ${fmt(target)}` } : null,
+    bench != null ? { key: 'avg', value: bench, cls: 'lb-bench lb-avg', text: `YTD average ${fmt(bench)}` } : null,
+  ]
+    .filter((l): l is { key: string; value: number; cls: string; text: string } => !!l)
+    .map(l => ({ ...l, at: ranked.findIndex(e => e[tab].value != null && (e[tab].value as number) < l.value) }))
+    .sort((a, b) => b.value - a.value)
+  const lineEl = (l: (typeof lines)[number], none: boolean) => (
+    <div key={l.key} className={l.cls} role="separator">
+      <span>{l.text} — {none ? 'everyone is at or above it' : 'below this line is falling behind'}</span>
+    </div>
+  )
 
   const Row = ({ e, i, mine }: { e: ScoreEntry; i: number; mine?: boolean }) => {
     const r = rankOf(i)
     const v = e[tab]
-    const below = v.value != null && ((target != null && v.value < target) || (bench != null && v.value < bench))
+    const below = v.value != null && target != null && v.value < target
+    const belowAvg = !below && v.value != null && bench != null && v.value < bench
     const cls = ['lb-row']
     if (!mine && r != null && r <= 3) cls.push(`lb-top${r}`)
     else if (i % 2 === 0) cls.push('lb-band')
@@ -79,7 +92,7 @@ export default function ScoreBoard({
           {mine ? 'You' : e.name}
           <span className="lb-id">{v.n} survey{v.n === 1 ? '' : 's'}{e.sub ? ` · ${e.sub}` : ''}</span>
         </span>
-        <span className={`lb-pts${below ? ' lb-below' : ''}`}>
+        <span className={`lb-pts${below ? ' lb-below' : belowAvg ? ' lb-below-avg' : ''}`}>
           {fmt(v.value)}
           {isWeakest(e) && !mine ? <small className="lb-tag"> weakest</small> : null}
         </span>
@@ -103,17 +116,11 @@ export default function ScoreBoard({
       <div>
         {ranked.map((e, i) => (
           <div key={e.key}>
-            {i === lineAt ? (
-              <div className="lb-bench" role="separator">
-                <span>YTD average {fmt(bench)} — below this line is falling behind</span>
-              </div>
-            ) : null}
+            {lines.filter(l => l.at === i).map(l => lineEl(l, false))}
             <Row e={e} i={i} />
           </div>
         ))}
-        {bench != null && lineAt === -1 ? (
-          <div className="lb-bench" role="separator"><span>YTD average {fmt(bench)} — everyone is at or above it</span></div>
-        ) : null}
+        {lines.filter(l => l.at === -1).map(l => lineEl(l, true))}
       </div>
       {myIdx >= 0 ? (
         <div className="lb-you"><Row e={ranked[myIdx]} i={myIdx} mine /></div>

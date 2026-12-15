@@ -35,6 +35,9 @@ export type Snapshot = { exported_at: string | null; last_reg: string | null; n:
 // SSI, SA SSI and NPS are shown to 2 decimal places.
 const r1 = (x: number) => Math.round(x * 100) / 100
 
+export const SSI_TARGET = 90 // Toyota IOC: TCSS SSI 90%
+export const NPS_TARGET = 85 // KKH own Sales NPS target (Toyota: to be determined in 2027)
+
 export function score(rows: SsiRow[]): Score {
   const n = rows.length
   const avg = (k: 'ssi' | 'sa') => {
@@ -93,7 +96,12 @@ export async function getSsiData() {
     const v = (outlet ?? []).filter((r: any) => r.month >= 1 && r.month <= month && r[k] != null).map((r: any) => Number(r[k]))
     return v.length ? r1(v.reduce((s, x) => s + x, 0) / v.length) : null
   }
-  return { today, year, month: today.slice(0, 7), rows, snapshots, targets: { ssi: tgt('ssi_outlet'), sa: tgt('ssi_sa'), nps: tgt('nps') } }
+  // Defaults when the Targets sheet has none: SSI 90 (Toyota IOC UMWT-CRD-2026-001, 20 May 2026 —
+  // applies to Outlet SSI and SA SSI) and NPS 85 (Owner's own target; Toyota sets Sales NPS from 2027).
+  return {
+    today, year, month: today.slice(0, 7), rows, snapshots,
+    targets: { ssi: tgt('ssi_outlet') ?? SSI_TARGET, sa: tgt('ssi_sa') ?? SSI_TARGET, nps: tgt('nps') ?? NPS_TARGET },
+  }
 }
 
 /** Dashboard KPI figures: YTD (response-weighted) + latest complete registration month. */
