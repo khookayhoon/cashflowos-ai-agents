@@ -76,7 +76,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
     if (orDate(r).startsWith(month)) l.tssM++
   }
   // Advisors from the Master Reference (plus anyone else credited with TSS), best TSS ratio first.
-  const isAdvisor = (n: string) => adv.byShort.has(n.toUpperCase())
+  const isAdvisor = (n: string) => /advisor/i.test(adv.byShort.get(n.toUpperCase())?.role ?? '')
   const ratioY = (l: Line) => (l.carsY > 0 ? l.tssY / l.carsY : -1)
   const advisors = [...byAdv.values()]
     .filter(l => (isAdvisor(l.name) && l.carsY) || l.tssY)
