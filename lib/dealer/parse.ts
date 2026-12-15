@@ -49,6 +49,32 @@ export function detectKind(fileName: string): DealerFileKind | null {
   return null
 }
 
+// The dealer portal often saves every report as "CrystalReportViewer - <timestamp>.xls",
+// so when the name doesn't say what a file is, look at its column headings instead.
+// Only the two Crystal reports need this (the CSV/xlsx exports keep proper names).
+export const KIND_LABEL: Partial<Record<DealerFileKind, string>> = {
+  vehicle_sales: 'Vehicle Sales',
+  sales_register: 'Sales Register',
+}
+
+export function sniffKind(buf: Bin): DealerFileKind | null {
+  let grid: Grid
+  try {
+    grid = readWorkbookGrid(buf)
+  } catch {
+    return null
+  }
+  const text = grid
+    .slice(0, 40)
+    .flat()
+    .filter((c): c is string => typeof c === 'string')
+    .map(norm)
+    .join('|')
+  if (text.includes(norm('Sales Adv ID')) && text.includes(norm('HP Amount')) && text.includes(norm('Chassis No.'))) return 'vehicle_sales'
+  if (text.includes(norm('Inv Amt (Incl GST)'))) return 'sales_register'
+  return null
+}
+
 // ---------------------------------------------------------------------------
 // Value helpers
 // ---------------------------------------------------------------------------
