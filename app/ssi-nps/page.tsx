@@ -18,7 +18,7 @@ const MONTH = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(
 const f1 = (v: number | null) => (v == null ? '—' : v.toFixed(2)) // 2 decimal places throughout
 /** A score cell: negative figures in bold Toyota Red. */
 const N = ({ v }: { v: number | null }) => (v != null && v < 0 ? <b className="neg">{f1(v)}</b> : <>{f1(v)}</>)
-const TRIVIAL = /^(no|none|nothing|nil|tiada|tak ada|-|\.|n\/a|na|ok|okay|good|everything ok|everything is good|all good)\.?$/i
+const TRIVIAL = /^(no|none|nothing|nil|tiada|tak ada|-|\.|n\/a|na|ok|okay|good|everything ok|everything is ok|everything is okay|everything is good|everything good|all good|of)\.?$/i
 const delta = (a: number | null, b: number | null) => {
   if (a == null || b == null) return ''
   const d = Math.round((a - b) * 100) / 100
