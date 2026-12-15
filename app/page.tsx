@@ -14,6 +14,7 @@ import SaCommitments from '@/app/_components/SaCommitments'
 import AdvisorDashboard from '@/app/_components/AdvisorDashboard'
 import ViewAsAdvisor from '@/app/_components/ViewAsAdvisor'
 import { getAdvisors } from '@/lib/advisors'
+import { getTssSummary } from '@/lib/tss'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,7 +54,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const viewAsList = advisors?.list.filter(a => a.active && a.full_name && a.short_name.toUpperCase() !== 'OFFICE' && !/house/i.test(a.role ?? '')).map(a => a.short_name) ?? []
 
   const showSa = showKpi || (ownOnly && !notLinked) // management: everyone; advisor: own row
-  const [rows, waiting, funnel, kpi, models, unknownCodes, sa] = await Promise.all([
+  const [rows, waiting, funnel, kpi, models, unknownCodes, sa, tss] = await Promise.all([
     showMoney ? getRecords() : Promise.resolve([]),
     showMoney ? proposedCount() : Promise.resolve(0),
     notLinked ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
@@ -61,6 +62,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     showKpi ? modelBreakdown(null) : Promise.resolve(null),
     showKpi ? unknownModelCodes() : Promise.resolve([]),
     showSa ? saCommitments(ownOnly ? user?.advisor_name : null) : Promise.resolve(null),
+    showKpi ? getTssSummary().catch(e => { console.error('[KKH] tss:', e); return null }) : Promise.resolve(null),
   ])
 
   // ── The Money row ───────────────────────────────────────────────
@@ -90,10 +92,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       {/* Order (owner's choice): ① KPI scorecard → ② By model → ③ Advisor commitments */}
       {/* ① KPI scorecard — management only */}
-      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} /> : null}
+      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} tss={tss} /> : null}
 
       {/* ② Model breakdown — management only */}
-      {models ? <ModelBreakdown rows={models} unknownCodes={unknownCodes} /> : null}
+      {models ? <ModelBreakdown rows={models} unknownCodes={unknownCodes} tss={tss} /> : null}
 
       {/* ③ Advisor commitments — management sees all, an advisor sees their own */}
       {sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}

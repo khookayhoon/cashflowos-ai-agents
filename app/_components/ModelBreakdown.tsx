@@ -1,7 +1,10 @@
 import type { ModelRow } from '@/lib/models'
+import type { TssSummary } from '@/lib/tss'
 
 // Dashboard: the 6 main models + Others (+ Unknown if any) — sales vs OAP, orders, stock.
-export default function ModelBreakdown({ rows, unknownCodes = [] }: { rows: ModelRow[]; unknownCodes?: { code: string; n: number }[] }) {
+export default function ModelBreakdown({ rows, unknownCodes = [], tss }: { rows: ModelRow[]; unknownCodes?: { code: string; n: number }[]; tss?: TssSummary | null }) {
+  const tssOf = (g: string) => tss?.byGroup[g]?.tss ?? 0
+  const tssPct = (t: number, cars: number) => (cars > 0 ? <span className={t / cars < (tss?.target ?? 15) / 100 ? 'pct-behind' : 'pct-ok'}>{Math.round((t / cars) * 1000) / 10}%</span> : '—')
   const sum = (k: keyof ModelRow) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0)
   const oapTotal = sum('oap')
   const ytdTotal = sum('salesYtd')
@@ -20,6 +23,7 @@ export default function ModelBreakdown({ rows, unknownCodes = [] }: { rows: Mode
           <tr>
             <th>Model</th><th>OAP</th><th>Sales YTD</th><th>% of OAP</th><th>Sales MTD</th>
             <th>Orders outstanding</th><th>Orders MTD</th><th>Stock (free)</th>
+            {tss ? <><th>TSS YTD</th><th>TSS %</th></> : null}
           </tr>
         </thead>
         <tbody>
@@ -33,6 +37,7 @@ export default function ModelBreakdown({ rows, unknownCodes = [] }: { rows: Mode
               <td data-label="Orders outstanding">{r.ordersOutstanding}</td>
               <td data-label="Orders MTD">{r.ordersMtd}</td>
               <td data-label="Stock (free)">{r.stock} ({r.freeStock})</td>
+              {tss ? <><td data-label="TSS YTD">{tssOf(r.group)}</td><td data-label="TSS %">{tssPct(tssOf(r.group), r.salesYtd)}</td></> : null}
             </tr>
           ))}
           <tr className="total">
@@ -44,6 +49,7 @@ export default function ModelBreakdown({ rows, unknownCodes = [] }: { rows: Mode
             <td data-label="Orders outstanding"><b>{sum('ordersOutstanding')}</b></td>
             <td data-label="Orders MTD"><b>{sum('ordersMtd')}</b></td>
             <td data-label="Stock (free)"><b>{sum('stock')} ({sum('freeStock')})</b></td>
+            {tss ? <><td data-label="TSS YTD"><b>{tss.ytd.tss}</b></td><td data-label="TSS %"><b>{tssPct(tss.ytd.tss, ytdTotal)}</b></td></> : null}
           </tr>
         </tbody>
       </table>

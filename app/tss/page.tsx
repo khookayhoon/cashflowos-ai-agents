@@ -250,7 +250,11 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
                   <td data-label="Customer">{r.meta?.customer ?? '—'}</td>
                   <td data-label="Car">
                     {r.title}
-                    {r.meta?.car_sold_by_us ? '' : <span className="cap"> · other dealer</span>}
+                    {r.meta?.car_sold_by_us
+                      ? ''
+                      : r.meta?.reg_year != null && Number(r.meta.reg_year) < Number(year)
+                        ? <span className="cap"> · {r.meta.reg_year}-registered car</span>
+                        : <span className="cap"> · other dealer</span>}
                   </td>
                   <td data-label="Team">{r.meta?.team === 'sales' ? 'Sales' : 'Service'}</td>
                   <td data-label="Credited to">
