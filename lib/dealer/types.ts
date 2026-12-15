@@ -110,6 +110,7 @@ export type TssPackage = {
   model: string | null
   model_code: string | null
   reg_no: string | null
+  reg_year: number | null
   chassis_no: string
   amount: number
   issued_by_id: string | null

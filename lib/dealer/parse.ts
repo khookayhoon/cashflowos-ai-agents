@@ -634,6 +634,7 @@ const TSS_COLS: ColSpec[] = [
   { key: 'model', names: ['Model'] },
   { key: 'model_code', names: ['Model Code'] },
   { key: 'reg_no', names: ['Reg No', 'Reg No.'] },
+  { key: 'reg_year', names: ['Reg Year'] },
   { key: 'chassis_no', names: ['Chassis No', 'Chassis No.'], required: true },
   { key: 'promo_amt', names: ['Total VSG Promo Amt (Incl Tax)'] },
   { key: 'total_amt', names: ['Total Amt (Incl Tax)'] },
@@ -698,9 +699,12 @@ function parseTssByShape(grid: Grid): TssPackage[] {
     // Customer name: the longest letters-only text before the model / chassis columns.
     const before = row.slice(0, mi >= 0 ? mi : vi).filter((c): c is string => typeof c === 'string' && /^[A-Za-z][A-Za-z .,'@/()-]{2,}$/.test(c))
     const customer = before.sort((a, b) => b.length - a.length)[0] ?? null
+    // Reg Year: a bare 4-digit year cell (the row number, amounts and payment type never are).
+    const yc = row.find(c => (typeof c === 'number' && Number.isInteger(c) && c >= 1990 && c <= 2100) || (typeof c === 'string' && /^(19|20)\d{2}$/.test(c)))
     const key = orNo ? `or:${orNo}` : `ch:${chassis}:${dates[0]}`
     out.set(key, {
       key,
+      reg_year: yc == null ? null : Number(yc),
       or_date: dates[0],
       or_no: orNo,
       customer_name: customer,
@@ -740,6 +744,7 @@ function parseTssByHeader(grid: Grid): TssPackage[] {
       model: toStr(g('model')),
       model_code: toStr(g('model_code')),
       reg_no: toStr(g('reg_no')),
+      reg_year: toNum(g('reg_year')),
       chassis_no: chassis,
       amount: Math.round(((toNum(g('promo_amt')) ?? 0) + (toNum(g('total_amt')) ?? 0)) * 100) / 100,
       issued_by_id: m ? m[1] : null,

@@ -12,7 +12,7 @@ export type KpiDef = { key: string; label: string; short: string; kind: KpiKind;
 
 export const KPIS: KpiDef[] = [
   { key: 'oap_sales', label: 'YTD Sales vs Target (monthly commits)', short: 'Sales vs target', kind: 'count', unit: 'units', source: 'Counted live from the Vehicle Sales export' },
-  { key: 'tss', label: 'TSS (Toyota Service Savers)', short: 'TSS', kind: 'count', unit: 'packages', source: 'TSS export in Drive' },
+  { key: 'tss', label: 'TSS (Toyota Service Savers)', short: 'TSS', kind: 'count', unit: 'packages', source: 'Sales-team TSS from the prepaid report in Drive (car registered the same year)' },
   { key: 'outlet_ssi', label: 'Outlet SSI', short: 'Outlet SSI', kind: 'score', unit: 'points', source: 'SSI export in Drive' },
   { key: 'sa_ssi', label: 'SA SSI', short: 'SA SSI', kind: 'score', unit: 'points', source: 'SSI export in Drive' },
   { key: 'outlet_nps', label: 'Outlet NPS', short: 'Outlet NPS', kind: 'score', unit: 'points', source: 'NPS export in Drive' },

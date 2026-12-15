@@ -11,6 +11,7 @@ import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm
 import type { DealerFileKind, DealerSale, TssPackage } from './types'
 import { DISBURSEMENT_CUTOFF } from './types'
 import { detectRefKind, parseMasterReference, parseTargets, parseFdpPlan } from './reference'
+import { isSalesTeamExtra, type TssFlag, type TssTeam } from './tss-rules'
 
 export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?: string }
 export type SyncSummary = {
@@ -24,7 +25,7 @@ export type SyncSummary = {
   allocations?: { active: number; gone: number }
   cashIn?: { customerPortions: number; bankDisbursements: number; bankWaiting: number }
   customers?: number
-  tss?: { packages: number; advisorMatched: number; otherStaff: number }
+  tss?: { packages: number; salesTeam: number; serviceTeam: number; notCounted: number; regNoMismatch: number }
   warnings: string[]
 }
 
@@ -305,11 +306,12 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       summary.allocations = { active: alloc.length, gone: await deactivateMissing(db, 'dealer_allocations', 'alloc_key', alloc.map(a => a.alloc_key)) }
     }
 
-    // ── TSS (Toyota Service Savers) prepaid packages ──
-    //   • one `records` row per package (category 'tss') for the TSS tab
-    //   • kpi_actuals metric 'tss' = packages sold per month (Dashboard scorecard)
-    //   • sa_kpi metric 'tss' per advisor per month (advisor scorecards), replacing the
-    //     sync's own earlier figures for the years in the file
+    // ── TSS (Toyota Service Savers) prepaid packages — rules in ./tss-rules.ts ──
+    //   • one `records` row per package (category 'tss'), labelled with team, reg year,
+    //     cross-check flags and whether it counts
+    //   • kpi_actuals 'tss' = Sales-team packages that count, per month (Dashboard card)
+    //   • sa_kpi 'tss' = the same per sales advisor per month (advisor scorecards),
+    //     replacing the sync's own earlier figures for the years in the file
     const tssFile = pick.get('tss_packages')
     let pk: TssPackage[] = []
     if (tssFile) {
@@ -325,43 +327,67 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       const byId = new Map(advs.filter(a => a.toyota_id).map(a => [String(a.toyota_id).trim(), a.short_name]))
       const byName = new Map(advs.filter(a => a.full_name).map(a => [a.full_name!.trim().toUpperCase(), a.short_name]))
       const shortOf = (p: TssPackage) =>
-        (p.issued_by_id && byId.get(p.issued_by_id)) || (p.issued_by_name && byName.get(p.issued_by_name.toUpperCase())) || null
+        (p.issued_by_id && byId.get(p.issued_by_id)) || (p.issued_by_name && byName.get(p.issued_by_name.trim().toUpperCase())) || null
+      const ourSales = new Map((await selectAll<{ chassis_no: string; reg_no: string | null; reg_date: string | null }>((a, b) =>
+        db.from('dealer_sales').select('chassis_no,reg_no,reg_date').order('chassis_no').range(a, b))).map(s => [s.chassis_no, s]))
       const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+      const plate = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, '').toUpperCase()
 
-      const recs = pk.map(p => {
+      const rows = pk.map(p => {
         const short = shortOf(p)
-        return {
-          sync_key: `tss:${p.key}`, category: 'tss',
-          status: p.valid_till && p.valid_till < today ? 'expired' : 'active',
-          title: `${p.model_code ?? p.model ?? 'Vehicle'} — ${p.reg_no ?? p.chassis_no}`,
-          amount: p.amount, due_date: p.valid_till, created_at: atNoonMY(p.or_date), notes: null,
-          meta: {
-            source: 'dealer-sync', customer: p.customer_name, advisor: short ?? p.issued_by_name, advisor_short: short,
-            advisor_full: p.issued_by_name, or_no: p.or_no, or_date: p.or_date, chassis: p.chassis_no, reg_no: p.reg_no,
-            model: p.model, model_code: p.model_code, valid_from: p.valid_from, valid_till: p.valid_till, payment_type: p.payment_type,
-          },
-        }
+        const team: TssTeam = short || isSalesTeamExtra(p.issued_by_name) ? 'sales' : 'service'
+        const credit = short ?? p.issued_by_name ?? null
+        const ours = ourSales.get(p.chassis_no)
+        const ourRegYear = ours?.reg_date ? Number(ours.reg_date.slice(0, 4)) : null
+        const regYear = p.reg_year ?? ourRegYear
+        const flags: TssFlag[] = []
+        if (ours && ours.reg_no && p.reg_no && plate(ours.reg_no) !== plate(p.reg_no)) flags.push('reg_no_mismatch')
+        if (regYear == null) flags.push('reg_year_unknown')
+        else if (regYear !== Number(p.or_date.slice(0, 4))) flags.push('reg_year_other')
+        const counts = !flags.includes('reg_year_other') && !flags.includes('reg_year_unknown')
+        return { p, short, team, credit, ours: !!ours, regYear, ourRegYear, flags, counts }
       })
+
+      const recs = rows.map(({ p, short, team, credit, ours, regYear, ourRegYear, flags, counts }) => ({
+        sync_key: `tss:${p.key}`, category: 'tss',
+        status: p.valid_till && p.valid_till < today ? 'expired' : 'active',
+        title: `${p.model_code ?? p.model ?? 'Vehicle'} — ${p.reg_no ?? p.chassis_no}`,
+        amount: p.amount, due_date: p.valid_till, created_at: atNoonMY(p.or_date), notes: null,
+        meta: {
+          source: 'dealer-sync', customer: p.customer_name, advisor: credit, advisor_short: short,
+          advisor_full: p.issued_by_name, team, counts, flags, reg_year: regYear, report_reg_year: p.reg_year,
+          our_reg_year: ourRegYear, car_sold_by_us: ours,
+          or_no: p.or_no, or_date: p.or_date, chassis: p.chassis_no, reg_no: p.reg_no,
+          model: p.model, model_code: p.model_code, valid_from: p.valid_from, valid_till: p.valid_till, payment_type: p.payment_type,
+        },
+      }))
       await upsertAll(db, 'records', recs, 'sync_key')
 
+      const years = [...new Set(rows.map(r => Number(r.p.or_date.slice(0, 4))))]
       const outlet = new Map<string, number>()
+      for (const y of years) for (let m = 1; m <= 12; m++) outlet.set(`${y}-${String(m).padStart(2, '0')}`, 0)
       const perSa = new Map<string, number>()
-      for (const p of pk) {
-        const ym = p.or_date.slice(0, 7)
+      for (const r of rows) {
+        if (!r.counts || r.team !== 'sales') continue
+        const ym = r.p.or_date.slice(0, 7)
         outlet.set(ym, (outlet.get(ym) ?? 0) + 1)
-        const short = shortOf(p)
-        if (short) perSa.set(`${ym}|${short}`, (perSa.get(`${ym}|${short}`) ?? 0) + 1)
+        if (r.short) perSa.set(`${ym}|${r.short}`, (perSa.get(`${ym}|${r.short}`) ?? 0) + 1)
       }
       const ymParts = (ym: string) => ({ year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)) })
       await upsertAll(db, 'kpi_actuals', [...outlet].map(([ym, value]) => ({ ...ymParts(ym), metric: 'tss', value, source: tssFile.name, synced_at: nowISO() })), 'year,month,metric')
-      const years = [...new Set([...outlet.keys()].map(ym => Number(ym.slice(0, 4))))]
       for (const y of years) await db.from('sa_kpi').delete().eq('year', y).eq('metric', 'tss').eq('updated_by', 'dealer-sync')
       await upsertAll(db, 'sa_kpi', [...perSa].map(([k, value]) => {
         const [ym, short_name] = k.split('|')
         return { ...ymParts(ym), short_name, metric: 'tss', value, updated_by: 'dealer-sync', updated_at: nowISO() }
       }), 'year,month,short_name,metric')
-      const unmatched = pk.filter(p => !shortOf(p)).length
-      summary.tss = { packages: pk.length, advisorMatched: pk.length - unmatched, otherStaff: unmatched }
+      const sales = rows.filter(r => r.team === 'sales')
+      summary.tss = {
+        packages: pk.length,
+        salesTeam: sales.filter(r => r.counts).length,
+        serviceTeam: rows.filter(r => r.team === 'service' && r.counts).length,
+        notCounted: rows.filter(r => !r.counts).length,
+        regNoMismatch: rows.filter(r => r.flags.includes('reg_no_mismatch')).length,
+      }
     }
 
     if (run) await db.from('sync_runs').update({ finished_at: nowISO(), ok: true, summary }).eq('id', run.id)
