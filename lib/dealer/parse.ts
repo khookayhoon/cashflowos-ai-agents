@@ -645,6 +645,81 @@ const TSS_COLS: ColSpec[] = [
 
 export function parseTss(buf: Bin): TssPackage[] {
   const grid = readWorkbookGrid(buf)
+  let byHeader: TssPackage[] = []
+  try {
+    byHeader = parseTssByHeader(grid)
+  } catch {
+    /* fall through to the shape-based reader */
+  }
+  if (byHeader.length) return byHeader
+  const loose = parseTssByShape(grid)
+  if (loose.length) return loose
+  // Nothing readable: describe the layout (cell kinds only, no customer data) for debugging.
+  const sig = (row: Cell[]) => row.map(c => (c == null ? '_' : typeof c === 'number' ? '#' : /^\s*\d{1,2}\/\d{1,2}\/\d{4}/.test(String(c)) ? 'D' : VIN.test(String(c).trim()) ? 'V' : 's')).join('')
+  const sample = grid.filter(r => r && !isBlank(r)).slice(0, 8).map(sig).join(' / ')
+  throw new Error(`no packages found (${grid.length} rows; layout: ${sample})`)
+}
+
+const VIN = /^[A-HJ-NPR-Z0-9]{17}$/
+const OR_NO = /^\d{3}M\d{4,}$/
+const MODEL_CODE = /^[A-Z0-9]{3,}[A-Z]-[A-Z0-9]{4,}$/
+
+/** A date cell: "dd/mm/yyyy" text or an Excel serial in a sane range (amounts never qualify). */
+function cellDate(c: Cell): string | null {
+  if (typeof c === 'number') return c > 40000 && c < 60000 ? toDate(c) : null
+  const s = toStr(c)
+  return s && /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}/.test(s) ? toDate(s) : null
+}
+
+/** Crystal exports can put data in different columns from the headings, so read each row
+ *  by the shape of its values: chassis (17-char VIN), OR no. (331M…), model code (…R-…),
+ *  dates in order OR date → valid from → valid till, amounts between chassis and seller. */
+function parseTssByShape(grid: Grid): TssPackage[] {
+  const out = new Map<string, TssPackage>()
+  for (const raw of grid) {
+    if (!raw || isBlank(raw) || isEndOfReport(raw)) continue
+    const row = raw.map(c => (typeof c === 'string' ? c.trim() : c))
+    const vi = row.findIndex(c => typeof c === 'string' && VIN.test(c))
+    if (vi < 0) continue
+    const dates = row.map(cellDate).filter((d): d is string => !!d)
+    if (!dates.length) continue
+    const chassis = row[vi] as string
+    const orNo = (row.find(c => typeof c === 'string' && OR_NO.test(c)) as string | undefined) ?? null
+    const modelCode = (row.find(c => typeof c === 'string' && MODEL_CODE.test(c)) as string | undefined) ?? null
+    const mi = modelCode ? row.indexOf(modelCode) : -1
+    // Seller: "11000442 - Name" anywhere, else the first plain-name text after the chassis.
+    let byIdx = row.findIndex(c => typeof c === 'string' && /^\d{5,}\s*-\s*\S/.test(c))
+    if (byIdx < 0) byIdx = row.findIndex((c, i) => i > vi && typeof c === 'string' && /^[A-Za-z][A-Za-z .'@/-]{2,}$/.test(c))
+    const by = byIdx >= 0 ? toStr(row[byIdx]) : null
+    const m = by ? /^(\d{5,})\s*-\s*(.+)$/.exec(by) : null
+    const end = byIdx > vi ? byIdx : row.length
+    let amount = 0
+    for (let i = vi + 1; i < end; i++) { const n = typeof row[i] === 'number' ? (row[i] as number) : toNum(row[i]); if (n != null && n < 40000) amount += n }
+    // Customer name: the longest letters-only text before the model / chassis columns.
+    const before = row.slice(0, mi >= 0 ? mi : vi).filter((c): c is string => typeof c === 'string' && /^[A-Za-z][A-Za-z .,'@/()-]{2,}$/.test(c))
+    const customer = before.sort((a, b) => b.length - a.length)[0] ?? null
+    const key = orNo ? `or:${orNo}` : `ch:${chassis}:${dates[0]}`
+    out.set(key, {
+      key,
+      or_date: dates[0],
+      or_no: orNo,
+      customer_name: customer,
+      model: mi > 0 ? toStr(row[mi - 1]) : null,
+      model_code: modelCode,
+      reg_no: vi > 0 ? toStr(row[vi - 1]) : null,
+      chassis_no: chassis,
+      amount: Math.round(amount * 100) / 100,
+      issued_by_id: m ? m[1] : null,
+      issued_by_name: m ? m[2].trim() : by,
+      payment_type: null,
+      valid_from: dates.length >= 3 ? dates[dates.length - 2] : null,
+      valid_till: dates.length >= 2 ? dates[dates.length - 1] : null,
+    })
+  }
+  return [...out.values()]
+}
+
+function parseTssByHeader(grid: Grid): TssPackage[] {
   const { headerIdx, cols } = locateHeader(grid, TSS_COLS, 'TSS Prepaid')
   const out = new Map<string, TssPackage>()
   for (const row of dataRows(grid, headerIdx, TSS_COLS)) {
