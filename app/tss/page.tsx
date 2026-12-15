@@ -102,16 +102,22 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const gapY = gap(salesTss.length, carsY.length)
   const gapM = gap(tssM.length, carsM.length)
 
-  // Service team (who at the service counter sells TSS)
-  const svc = new Map<string, { y: number; m: number }>()
-  for (const r of serviceTss) {
-    const n = String(r.meta?.advisor ?? '—')
-    const v = svc.get(n) ?? { y: 0, m: 0 }
-    v.y++
-    if (countDate(r).startsWith(month)) v.m++
-    svc.set(n, v)
-  }
-  const service = [...svc].sort((a, b) => b[1].y - a[1].y)
+
+  const advEntries = advisors.map(l => {
+    const id = adv.byShort.get(l.name.toUpperCase())?.toyota_id
+    return { key: l.name, name: l.name, sub: id ? `SA #${id}` : null, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }
+  })
+
+  // Lost to Service: this year's cars WE sold whose TSS was bought at the Service counter.
+  const saleByChassis = new Map(sales.map(s => [s.chassis_no, s]))
+  const lost = toService
+    .map(r => {
+      const sale = saleByChassis.get(String(r.meta?.chassis ?? ''))
+      const regDate = sale?.reg_date ?? null
+      const days = regDate ? Math.round((Date.parse(orDate(r)) - Date.parse(regDate)) / 86400_000) : null
+      return { r, regDate, days, sa: sale ? adv.short(sale.advisor_name, sale.advisor_code) : '—', group: groupOf(groupMap, r.meta?.model_code) }
+    })
+    .sort((a, b) => orDate(b.r).localeCompare(orDate(a.r)))
 
   const listed = show === 'service' ? serviceTss : show === 'excluded' ? excluded : show === 'all' ? thisYear : salesTss
   const tabs: [string, string, number][] = [
@@ -146,7 +152,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
           <p className="tk-v">{pct(tssM.length, carsM.length)}</p>
           <p className="tk-s">{tssM.length} TSS / {carsM.length} cars{gapM != null ? ` · ${gapM >= 0 ? '+' : ''}${gapM} pts vs target` : ''}</p>
         </div>
-        <Link href="/tss?show=service" className="tk tk-link">
+        <Link href="#lost" className="tk tk-link">
           <p className="tk-l">Our {year} car sales → TSS bought at Service</p>
           <p className="tk-v">{toService.length}</p>
           <p className="tk-s">{pct(toService.length, carsY.length)} of {carsY.length} cars sold · lost to Service</p>
@@ -174,32 +180,56 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
         entries={models.map(l => ({ key: l.name, name: l.name, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }))}
       />
 
-      <p className="rowlabel">By advisor — Sales team, best TSS ratio first (target {target}% of cars sold)</p>
-      <TssBoard
-        title="TSS by advisor"
-        target={target}
-        me={seeAll ? null : adv.short(user.advisor_name)}
-        entries={advisors.map(l => {
-          const id = adv.byShort.get(l.name.toUpperCase())?.toyota_id
-          return { key: l.name, name: l.name, sub: id ? `SA #${id}` : null, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }
-        })}
-      />
+      <p className="rowlabel">By advisor — Sales team · best TSS ratio (target {target}% of cars sold) · most TSS</p>
+      <div className="tss-boards">
+        <TssBoard
+          title="Best TSS ratio"
+          target={target}
+          columns={1}
+          me={seeAll ? null : adv.short(user.advisor_name)}
+          entries={advEntries}
+        />
+        <TssBoard
+          title="Most TSS sold"
+          target={target}
+          columns={1}
+          sortBy="count"
+          me={seeAll ? null : adv.short(user.advisor_name)}
+          entries={advEntries}
+        />
+      </div>
 
-      {seeAll && service.length ? (
+      {seeAll ? (
         <>
-          <p className="rowlabel">Service team TSS {year} — all registration years (not in the ratio)</p>
-          <table className="tbl">
-            <thead><tr><th>Staff</th><th>TSS YTD</th><th>TSS MTD</th></tr></thead>
-            <tbody>
-              {service.map(([n, v]) => (
-                <tr key={n}><td data-label="Staff">{n}</td><td data-label="TSS YTD">{v.y}</td><td data-label="TSS MTD">{v.m}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <p className="rowlabel" id="lost">Lost to Service — our {year} car sales whose customer bought TSS at the Service counter ({lost.length})</p>
+          {lost.length === 0 ? (
+            <div className="empty">None — every TSS on our {year} cars was sold by the sales team.</div>
+          ) : (
+            <table className="tbl">
+              <thead>
+                <tr><th>Reg no.</th><th>Model</th><th>SA (sold the car)</th><th>Registered</th><th>TSS bought</th><th>Days after reg.</th><th>Sold by (Service)</th><th>Customer</th><th>Amount</th></tr>
+              </thead>
+              <tbody>
+                {lost.map(x => (
+                  <tr key={x.r.id}>
+                    <td data-label="Reg no."><b>{x.r.meta?.reg_no ?? '—'}</b></td>
+                    <td data-label="Model">{x.group} <span className="dt-sub">{x.r.meta?.model_code ?? ''}</span></td>
+                    <td data-label="SA (sold the car)">{x.sa}</td>
+                    <td data-label="Registered">{x.regDate ? dmy(x.regDate) : '—'}</td>
+                    <td data-label="TSS bought">{dmy(orDate(x.r))}</td>
+                    <td data-label="Days after reg.">{x.days ?? '—'}</td>
+                    <td data-label="Sold by (Service)">{x.r.meta?.advisor ?? '—'}</td>
+                    <td data-label="Customer">{x.r.meta?.customer ?? '—'}</td>
+                    <td data-label="Amount">{rm(x.r.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </>
       ) : null}
 
-      <p className="rowlabel">Packages</p>
+      <p className="rowlabel">Every TSS receipt in the report — pick a list to check (the numbers above are built from these)</p>
       <p className="cap" style={{ marginTop: -4 }}>
         {tabs.map(([k, label, n], i) => (
           <span key={k}>

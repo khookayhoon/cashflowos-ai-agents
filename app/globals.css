@@ -631,3 +631,7 @@ code {
 .tss-page .lb-tag { font: 700 11px Arial, sans-serif; color: var(--t-red) !important; }
 .tss-page .lb-mine { background: var(--t-light-grey); border-color: var(--t-black); }
 .tss-page .tbl { font-size: 14.5px; }
+/* TSS page: the two advisor boards side by side */
+.tss-boards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+.tss-boards .lb-card { margin: 0; }
+@media (max-width: 1000px) { .tss-boards { grid-template-columns: 1fr; } }

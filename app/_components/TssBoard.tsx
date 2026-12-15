@@ -2,7 +2,7 @@
 
 // TSS leaderboard card (same look as SalesLeaderboard): MTD / YTD tabs, two columns,
 // 🥇🥈🥉 then #4…, initials avatar, "TSS / cars" under the name, TSS ratio on the right.
-// Ranked by ratio (ties → more TSS). Ratios under the target show red; the weakest
+// Ranked by ratio (ties → more TSS) or, with sortBy='count', by most TSS. Ratios under the target show red; the weakest
 // ranked row is shaded. Rows with no cars in the period sit at the bottom with "—".
 // An advisor viewing their own board gets their row pinned underneath as "You".
 import { useState } from 'react'
@@ -32,31 +32,43 @@ export default function TssBoard({
   target,
   me,
   defaultTab = 'ytd',
+  sortBy = 'ratio',
+  columns = 2,
 }: {
   title: string
   entries: TssBoardEntry[]
   target: number // %, e.g. 15
   me?: string | null
   defaultTab?: 'mtd' | 'ytd'
+  sortBy?: 'ratio' | 'count' // ratio = best TSS ratio first; count = most TSS first
+  columns?: 1 | 2
 }) {
   const [tab, setTab] = useState<'mtd' | 'ytd'>(defaultTab)
   const t = target / 100
-  const ranked = [...entries].sort((a, b) => {
+  const byRatio = (a: TssBoardEntry, b: TssBoardEntry) => {
     const ra = ratio(a[tab]), rb = ratio(b[tab])
     if (ra == null || rb == null) return ra == null && rb == null ? b[tab].tss - a[tab].tss : ra == null ? 1 : -1
     // Same ratio: more TSS first, then fewer cars (0% on 1 car ranks above 0% on 3 cars).
     return rb - ra || b[tab].tss - a[tab].tss || a[tab].cars - b[tab].cars || a.name.localeCompare(b.name)
-  })
-  const withCars = ranked.filter(e => e[tab].cars > 0)
-  // Weakest = lowest ratio on the most cars; everyone tied with that row is marked too.
-  const last = withCars.length > 1 ? withCars[withCars.length - 1] : null
-  const isWeakest = (e: TssBoardEntry) =>
-    !!last && ratio(e[tab]) === ratio(last[tab]) && e[tab].cars === last[tab].cars && e[tab].tss === last[tab].tss
-  const rankOf = (i: number) => {
-    const r = ratio(ranked[i][tab])
-    return r == null ? null : ranked.findIndex(e => ratio(e[tab]) === r && e[tab].tss === ranked[i][tab].tss && e[tab].cars === ranked[i][tab].cars) + 1
   }
-  const half = Math.ceil(ranked.length / 2)
+  const byCount = (a: TssBoardEntry, b: TssBoardEntry) => {
+    if (!a[tab].cars !== !b[tab].cars && !a[tab].tss && !b[tab].tss) return a[tab].cars ? -1 : 1
+    // Same TSS count: better ratio first (fewer cars).
+    return b[tab].tss - a[tab].tss || (ratio(b[tab]) ?? -1) - (ratio(a[tab]) ?? -1) || a.name.localeCompare(b.name)
+  }
+  const ranked = [...entries].sort(sortBy === 'count' ? byCount : byRatio)
+  const active = ranked.filter(e => e[tab].cars > 0 || e[tab].tss > 0)
+  // Weakest = the last ranked row that sold cars; everyone tied with it is marked too.
+  const withCars = ranked.filter(e => e[tab].cars > 0)
+  const last = withCars.length > 1 ? withCars[withCars.length - 1] : null
+  const same = (a: TssBoardEntry, b: TssBoardEntry) => a[tab].tss === b[tab].tss && a[tab].cars === b[tab].cars
+  const isWeakest = (e: TssBoardEntry) => !!last && e[tab].cars > 0 && same(e, last)
+  const rankOf = (i: number) => {
+    const e = ranked[i]
+    if (!active.includes(e)) return null
+    return ranked.findIndex(x => (sortBy === 'count' ? x[tab].tss === e[tab].tss && ratio(x[tab]) === ratio(e[tab]) : same(x, e))) + 1
+  }
+  const half = columns === 1 ? ranked.length : Math.ceil(ranked.length / 2)
   const myIdx = me ? ranked.findIndex(e => e.key.toUpperCase() === me.toUpperCase()) : -1
 
   const Row = ({ e, i, mine }: { e: TssBoardEntry; i: number; mine?: boolean }) => {
@@ -75,10 +87,13 @@ export default function TssBoard({
         <span className="lb-av" style={{ background: tone(e.name) }}>{e.avatar ?? initials(e.name)}</span>
         <span className="lb-name">
           {mine ? 'You' : e.name}
-          <span className="lb-id">{v.tss} TSS / {v.cars} cars{e.sub ? ` · ${e.sub}` : ''}</span>
+          <span className="lb-id">
+            {sortBy === 'count' ? `${pctText(rt)} of ${v.cars} cars` : `${v.tss} TSS / ${v.cars} cars`}
+            {e.sub ? ` · ${e.sub}` : ''}
+          </span>
         </span>
-        <span className={`lb-pts${below ? ' lb-below' : ''}`}>
-          {pctText(rt)}
+        <span className={`lb-pts${sortBy === 'ratio' && below ? ' lb-below' : ''}`}>
+          {sortBy === 'count' ? <>{v.tss}<small> TSS</small></> : pctText(rt)}
           {isWeakest(e) && !mine ? <small className="lb-tag"> weakest</small> : null}
         </span>
       </div>
@@ -86,7 +101,7 @@ export default function TssBoard({
   }
 
   return (
-    <section className="lb-card">
+    <section className={`lb-card${columns === 1 ? ' lb-single' : ''}`}>
       <header className="lb-head">
         <div className="lb-tabs" role="tablist">
           {(['mtd', 'ytd'] as const).map(k => (
@@ -95,12 +110,16 @@ export default function TssBoard({
             </button>
           ))}
         </div>
-        <span className="lb-title">{title} · target {target}%</span>
+        <span className="lb-title">{title}{sortBy === 'ratio' ? ` · target ${target}%` : ''}</span>
       </header>
-      <div className="lb-cols">
-        <div>{ranked.slice(0, half).map((e, i) => <Row key={e.key} e={e} i={i} />)}</div>
-        <div>{ranked.slice(half).map((e, i) => <Row key={e.key} e={e} i={i + half} />)}</div>
-      </div>
+      {columns === 1 ? (
+        <div>{ranked.map((e, i) => <Row key={e.key} e={e} i={i} />)}</div>
+      ) : (
+        <div className="lb-cols">
+          <div>{ranked.slice(0, half).map((e, i) => <Row key={e.key} e={e} i={i} />)}</div>
+          <div>{ranked.slice(half).map((e, i) => <Row key={e.key} e={e} i={i + half} />)}</div>
+        </div>
+      )}
       {myIdx >= 0 ? (
         <div className="lb-you"><Row e={ranked[myIdx]} i={myIdx} mine /></div>
       ) : null}
