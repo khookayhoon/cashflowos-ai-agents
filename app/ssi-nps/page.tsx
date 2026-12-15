@@ -16,6 +16,9 @@ export const dynamic = 'force-dynamic'
 
 const MONTH = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-MY', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const f1 = (v: number | null) => (v == null ? '—' : v.toFixed(2)) // 2 decimal places throughout
+/** A score cell: negative figures in bold Toyota Red. */
+const N = ({ v }: { v: number | null }) => (v != null && v < 0 ? <b className="neg">{f1(v)}</b> : <>{f1(v)}</>)
+const TRIVIAL = /^(no|none|nothing|nil|tiada|tak ada|-|\.|n\/a|na|ok|okay|good|everything ok|everything is good|all good)\.?$/i
 const delta = (a: number | null, b: number | null) => {
   if (a == null || b == null) return ''
   const d = Math.round((a - b) * 100) / 100
@@ -70,7 +73,19 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
     const yes = c(v => v === 'yes'), part = c(v => v.startsWith('partial')), no = c(v => v === 'no'), na = c(v => v.startsWith('not applicable'))
     const asked = yes + part + no
     const lost = q.weight != null && ytdRows.length ? Math.round(((part * 0.5 + no) * q.weight / ytdRows.length) * 100) / 100 : null
-    return { ...q, yes, part, no, na, pctYes: asked ? Math.round((yes / asked) * 1000) / 10 : null, lost }
+    // Which SA lost the points on this question (partly / no), most first.
+    const bySa = new Map<string, { part: number; no: number }>()
+    for (const r of ytdRows) {
+      const v = String(r.answers?.[q.key] ?? '').toLowerCase()
+      if (v !== 'no' && !v.startsWith('partial')) continue
+      const n = r.advisor_short ?? r.advisor ?? '—'
+      const e = bySa.get(n) ?? { part: 0, no: 0 }
+      if (v === 'no') e.no++
+      else e.part++
+      bySa.set(n, e)
+    }
+    const sas = [...bySa].sort((a, b) => b[1].no + b[1].part - (a[1].no + a[1].part) || b[1].no - a[1].no)
+    return { ...q, yes, part, no, na, pctYes: asked ? Math.round((yes / asked) * 1000) / 10 : null, lost, sas }
   })
 
   // Follow-up list
@@ -97,7 +112,7 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
     return (
       <div className={`tk${below ? ' tk-below' : ''}`}>
         <p className="tk-l">{label}</p>
-        <p className="tk-v">{f1(v)}</p>
+        <p className="tk-v"><N v={v} /></p>
         <table className="tk-cmp">
           <tbody>
             {prevAcc ? <tr><td>YTD {SHORT(prevM!)}</td><td>{f1(prevAcc[k])}</td></tr> : null}
@@ -164,8 +179,8 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
                   <td data-label="Outlet SSI YTD" className="acc">{f1(acc.ssi)}</td>
                   <td data-label="SA SSI" style={targets.sa != null && (s.sa ?? 0) < targets.sa ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.sa)}</td>
                   <td data-label="SA SSI YTD" className="acc">{f1(acc.sa)}</td>
-                  <td data-label="NPS" style={targets.nps != null && (s.nps ?? 0) < targets.nps ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{f1(s.nps)}</td>
-                  <td data-label="NPS YTD" className="acc">{f1(acc.nps)}</td>
+                  <td data-label="NPS" style={targets.nps != null && (s.nps ?? 0) < targets.nps ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}><N v={s.nps} /></td>
+                  <td data-label="NPS YTD" className="acc"><N v={acc.nps} /></td>
                   <td data-label="Promoters">{s.promoters}</td>
                   <td data-label="Passives">{s.passives}</td>
                   <td data-label="Detractors">
@@ -183,7 +198,7 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
                 <td data-label="SA SSI"></td>
                 <td data-label="SA SSI YTD" className="acc"><b>{f1(ytd.sa)}</b></td>
                 <td data-label="NPS"></td>
-                <td data-label="NPS YTD" className="acc"><b>{f1(ytd.nps)}</b></td>
+                <td data-label="NPS YTD" className="acc"><b><N v={ytd.nps} /></b></td>
                 <td data-label="Promoters"><b>{ytd.promoters}</b></td>
                 <td data-label="Passives"><b>{ytd.passives}</b></td>
                 <td data-label="Detractors"><b>{ytd.detractors}</b>{ytd.detractors ? <span className="det-sa"> {detractorSAs(ytdRows)}</span> : null}</td>
@@ -204,24 +219,51 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
 
           <p className="rowlabel">By model — {year}</p>
           <table className="tbl">
-            <thead><tr><th>Model</th><th>Surveys</th><th>Outlet SSI</th><th>SA SSI</th><th>NPS</th><th>Detractors</th></tr></thead>
+            <thead><tr><th>Model</th><th>Surveys</th><th>Outlet SSI</th><th>SA SSI</th><th>NPS</th><th>Detractors — SA and what the customer said</th></tr></thead>
             <tbody>
-              {models.map(({ m, s }) => (
-                <tr key={m}>
-                  <td data-label="Model"><b>{m}</b></td>
-                  <td data-label="Surveys">{s.n}</td>
-                  <td data-label="Outlet SSI">{f1(s.ssi)}</td>
-                  <td data-label="SA SSI">{f1(s.sa)}</td>
-                  <td data-label="NPS">{f1(s.nps)}</td>
-                  <td data-label="Detractors" style={s.detractors ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{s.detractors}</td>
-                </tr>
-              ))}
+              {models.map(({ m, s }) => {
+                const det = ytdRows.filter(r => (r.model_series ?? 'Other') === m && r.nps != null && r.nps <= 6)
+                return (
+                  <tr key={m}>
+                    <td data-label="Model"><b>{m}</b></td>
+                    <td data-label="Surveys">{s.n}</td>
+                    <td data-label="Outlet SSI">{f1(s.ssi)}</td>
+                    <td data-label="SA SSI">{f1(s.sa)}</td>
+                    <td data-label="NPS" style={targets.nps != null && (s.nps ?? 0) < targets.nps ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}><N v={s.nps} /></td>
+                    <td data-label="Detractors">
+                      <span style={s.detractors ? { color: 'var(--t-red)', fontWeight: 700 } : undefined}>{s.detractors}</span>
+                      {det.length ? (
+                        <ul className="det-list">
+                          {det.map(r => {
+                            const said = r.comment_en ?? r.comment
+                            const misses = notYes(r).map(q => q.key.toUpperCase())
+                            return (
+                              <li key={r.record_id}>
+                                <b>{r.advisor_short ?? r.advisor ?? '—'}</b> · {r.reg_no ?? '—'} · NPS {r.nps}
+                                {said && !TRIVIAL.test(said.trim()) ? <> — “{said}”</> : <span className="det-sa"> — no remark{misses.length ? `; lost points on ${misses.join(', ')}` : ''}</span>}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      ) : null}
+                    </td>
+                  </tr>
+                )
+              })}
+              <tr>
+                <td data-label="Model"><b>YTD total</b></td>
+                <td data-label="Surveys"><b>{ytd.n}</b></td>
+                <td data-label="Outlet SSI"><b>{f1(ytd.ssi)}</b></td>
+                <td data-label="SA SSI"><b>{f1(ytd.sa)}</b></td>
+                <td data-label="NPS" style={targets.nps != null && (ytd.nps ?? 0) < targets.nps ? { color: 'var(--t-red)' } : undefined}><b><N v={ytd.nps} /></b></td>
+                <td data-label="Detractors"><b>{ytd.detractors}</b></td>
+              </tr>
             </tbody>
           </table>
 
           <p className="rowlabel">Where we lose SSI points — {year} (weight = share of the 100-point SSI score)</p>
           <table className="tbl">
-            <thead><tr><th>Question</th><th>Weight</th><th>Yes</th><th>Partly</th><th>No</th><th>N/A</th><th>% Yes</th><th>Avg points lost</th></tr></thead>
+            <thead><tr><th>Question</th><th>Weight</th><th>Yes</th><th>Partly</th><th>No</th><th>N/A</th><th>% Yes</th><th>Avg points lost</th><th>SAs who lost points (no / partly)</th></tr></thead>
             <tbody>
               {qStats.map(q => (
                 <tr key={q.key}>
@@ -233,6 +275,16 @@ export default async function SsiNps({ searchParams }: { searchParams: Promise<{
                   <td data-label="N/A">{q.na}</td>
                   <td data-label="% Yes">{q.pctYes == null ? '—' : `${q.pctYes}%`}</td>
                   <td data-label="Avg points lost">{q.lost == null ? '—' : q.lost.toFixed(2)}</td>
+                  <td data-label="SAs who lost points" className="det-sa">
+                    {q.sas.length
+                      ? q.sas.map(([n, c], i) => (
+                          <span key={n}>
+                            {i ? ', ' : ''}
+                            <b>{n}</b> {c.no ? <span className="neg">{c.no} no</span> : null}{c.no && c.part ? ' / ' : ''}{c.part ? `${c.part} partly` : ''}
+                          </span>
+                        ))
+                      : '—'}
+                  </td>
                 </tr>
               ))}
             </tbody>
