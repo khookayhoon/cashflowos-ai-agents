@@ -654,3 +654,13 @@ code {
 .tss-page .neg { color: var(--t-red); font-weight: 700; }
 .tss-page .det-list { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; color: var(--t-black); }
 .tss-page .det-list li { margin: 2px 0; }
+/* Dashboard KPI scorecard: 5 boxes per row (owner's layout) */
+.kpi-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1200px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .kpi-grid { grid-template-columns: 1fr 1fr; } }
+/* Dashboard By-model board: total line */
+.lb-total { display: grid; grid-template-columns: 70px 1fr auto; gap: 10px; align-items: center; margin-top: 10px; padding: 10px 14px; border-top: 2px solid var(--t-black); font-size: 14px; color: var(--t-black); }
+.lb-total span { color: var(--t-dark-grey); font-size: 13px; }
+.lb-total b:last-child { font-size: 17px; }
+.model-board .lb-id { white-space: normal; }
+.model-board .lb-name { white-space: normal; }

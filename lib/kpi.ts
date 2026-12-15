@@ -39,7 +39,9 @@ async function ytdVehicleSales(year: number, month: number): Promise<number[]> {
   return out.slice(0, month)
 }
 
-export async function getScorecard(year = nowMY().year): Promise<{ year: number; month: number; cards: KpiCard[] }> {
+export type SalesSummary = { ytd: number; oap: number | null; mtd: number; mtdTarget: number | null }
+
+export async function getScorecard(year = nowMY().year): Promise<{ year: number; month: number; cards: KpiCard[]; sales: SalesSummary }> {
   const now = nowMY()
   const month = year < now.year ? 12 : now.month
   const [{ data: outlet }, { data: oapRows }, { data: actuals }, salesByMonth] = await Promise.all([
@@ -97,7 +99,10 @@ export async function getScorecard(year = nowMY().year): Promise<{ year: number;
     const latestGap = target != null && latest ? Math.round((latest.value - target) * 100) / 100 : null
     return { ...c, hasTarget: target != null, target, hasActual: actual != null, actual, latest, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0, source: `Toyota SSI export · ${ssi.ytd.n} surveys` }
   })
-  return { year, month, cards: out }
+  // Sales boxes: YTD vs full-year OAP, and this month's sales (by registration) vs the month's Hiewa target.
+  const mtdT = t.find(r => r.metric === 'oap_sales' && r.month === month)
+  const sales: SalesSummary = { ytd: salesByMonth.reduce((s, n) => s + n, 0), oap: oapTotal, mtd: salesByMonth[month - 1] ?? 0, mtdTarget: mtdT ? mtdT.target : null }
+  return { year, month, cards: out, sales }
 }
 
 export async function getSheetTargets(year: number) {

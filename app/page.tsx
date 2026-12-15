@@ -7,7 +7,7 @@ import { can } from '@/lib/roles'
 import { getCarFunnel } from '@/lib/dealer/funnel'
 import { getScorecard } from '@/lib/kpi'
 import KpiScorecard from '@/app/_components/KpiScorecard'
-import ModelBreakdown from '@/app/_components/ModelBreakdown'
+import ModelBoard from '@/app/_components/ModelBoard'
 import { modelBreakdown, unknownModelCodes } from '@/lib/models'
 import { saCommitments } from '@/lib/sa'
 import SaCommitments from '@/app/_components/SaCommitments'
@@ -92,10 +92,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       {/* Order (owner's choice): ① KPI scorecard → ② By model → ③ Advisor commitments */}
       {/* ① KPI scorecard — management only */}
-      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} tss={tss} /> : null}
+      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} tss={tss} sales={kpi.sales} /> : null}
 
       {/* ② Model breakdown — management only */}
-      {models ? <ModelBreakdown rows={models} unknownCodes={unknownCodes} tss={tss} /> : null}
+      {models ? (
+        <div className="tss-page">
+          <p className="rowlabel">By model — {new Date().getFullYear()} plan (OAP / RAP)</p>
+          {unknownCodes.length ? (
+            <div className="banner warn">
+              ⚠️ {unknownCodes.length} model code{unknownCodes.length > 1 ? 's are' : ' is'} not in the Master Reference sheet and counted as <b>Unknown</b>:{' '}
+              {unknownCodes.slice(0, 6).map(u => `${u.code} (${u.n})`).join(', ')}{unknownCodes.length > 6 ? '…' : ''}. Add {unknownCodes.length > 1 ? 'them' : 'it'} to the Models tab.
+            </div>
+          ) : null}
+          <ModelBoard rows={models} tss={tss?.byGroup ?? null} tssTarget={tss?.target ?? 15} />
+        </div>
+      ) : null}
 
       {/* ③ Advisor commitments — management sees all, an advisor sees their own */}
       {sa && sa.rows.length ? <SaCommitments rows={sa.rows} month={sa.month} own={ownOnly} /> : null}
