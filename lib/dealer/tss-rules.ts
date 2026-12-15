@@ -12,7 +12,10 @@
 //
 // Pure module (no server imports) so the sync and the pages can both use it.
 
-/** Sales staff who are not in the advisor list but whose TSS counts for the Sales team. */
+/** Sales staff who are not in the advisor list but whose TSS counts for the Sales team.
+ *  They key in receipts for advisors, so a package on a car one of our advisors sold is
+ *  credited to that advisor (keyed_by keeps who entered it); on a car from another
+ *  dealer the credit stays with the staff member. */
 export const SALES_TEAM_EXTRA = [
   'Mohd Shahriman Mohd Sidek',
   'Khoo Kay Hoon',

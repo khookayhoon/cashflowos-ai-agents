@@ -222,7 +222,10 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
                     {r.meta?.car_sold_by_us ? '' : <span className="cap"> · other dealer</span>}
                   </td>
                   <td data-label="Team">{r.meta?.team === 'sales' ? 'Sales' : 'Service'}</td>
-                  <td data-label="Credited to">{r.meta?.advisor ?? '—'}</td>
+                  <td data-label="Credited to">
+                    {r.meta?.advisor ?? '—'}
+                    {r.meta?.keyed_by ? <span className="cap"> · keyed by {r.meta.keyed_by}</span> : null}
+                  </td>
                   <td data-label="Reg year">
                     {r.meta?.reg_year ?? '—'}
                     {flags.map(f => (

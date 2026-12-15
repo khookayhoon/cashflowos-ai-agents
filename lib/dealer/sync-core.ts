@@ -328,16 +328,23 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       const byName = new Map(advs.filter(a => a.full_name).map(a => [a.full_name!.trim().toUpperCase(), a.short_name]))
       const shortOf = (p: TssPackage) =>
         (p.issued_by_id && byId.get(p.issued_by_id)) || (p.issued_by_name && byName.get(p.issued_by_name.trim().toUpperCase())) || null
-      const ourSales = new Map((await selectAll<{ chassis_no: string; reg_no: string | null; reg_date: string | null }>((a, b) =>
-        db.from('dealer_sales').select('chassis_no,reg_no,reg_date').order('chassis_no').range(a, b))).map(s => [s.chassis_no, s]))
+      const ourSales = new Map((await selectAll<{ chassis_no: string; reg_no: string | null; reg_date: string | null; advisor_name: string | null; advisor_code: string | null }>((a, b) =>
+        db.from('dealer_sales').select('chassis_no,reg_no,reg_date,advisor_name,advisor_code').order('chassis_no').range(a, b))).map(s => [s.chassis_no, s]))
       const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
       const plate = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, '').toUpperCase()
 
       const rows = pk.map(p => {
-        const short = shortOf(p)
-        const team: TssTeam = short || isSalesTeamExtra(p.issued_by_name) ? 'sales' : 'service'
-        const credit = short ?? p.issued_by_name ?? null
+        const issuer = shortOf(p)
+        const team: TssTeam = issuer || isSalesTeamExtra(p.issued_by_name) ? 'sales' : 'service'
         const ours = ourSales.get(p.chassis_no)
+        // Sales staff who key in receipts for advisors (tss-rules SALES_TEAM_EXTRA): credit the
+        // advisor who sold the car; for a car from another dealer the credit stays with them.
+        const carAdvisor = ours ? (ours.advisor_code && byId.get(String(ours.advisor_code).trim())) || (ours.advisor_name && byName.get(ours.advisor_name.trim().toUpperCase())) || null : null
+        const viaStaff = !issuer && team === 'sales' && !!carAdvisor
+        const short = issuer ?? (viaStaff ? carAdvisor : null)
+        const credit = short ?? p.issued_by_name ?? null
+        const creditFull = viaStaff ? ours!.advisor_name : p.issued_by_name
+        const keyedBy = viaStaff ? p.issued_by_name : null
         const ourRegYear = ours?.reg_date ? Number(ours.reg_date.slice(0, 4)) : null
         const regYear = p.reg_year ?? ourRegYear
         const flags: TssFlag[] = []
@@ -345,17 +352,17 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
         if (regYear == null) flags.push('reg_year_unknown')
         else if (regYear !== Number(p.or_date.slice(0, 4))) flags.push('reg_year_other')
         const counts = !flags.includes('reg_year_other') && !flags.includes('reg_year_unknown')
-        return { p, short, team, credit, ours: !!ours, regYear, ourRegYear, flags, counts }
+        return { p, short, team, credit, creditFull, keyedBy, ours: !!ours, regYear, ourRegYear, flags, counts }
       })
 
-      const recs = rows.map(({ p, short, team, credit, ours, regYear, ourRegYear, flags, counts }) => ({
+      const recs = rows.map(({ p, short, team, credit, creditFull, keyedBy, ours, regYear, ourRegYear, flags, counts }) => ({
         sync_key: `tss:${p.key}`, category: 'tss',
         status: p.valid_till && p.valid_till < today ? 'expired' : 'active',
         title: `${p.model_code ?? p.model ?? 'Vehicle'} — ${p.reg_no ?? p.chassis_no}`,
         amount: p.amount, due_date: p.valid_till, created_at: atNoonMY(p.or_date), notes: null,
         meta: {
           source: 'dealer-sync', customer: p.customer_name, advisor: credit, advisor_short: short,
-          advisor_full: p.issued_by_name, team, counts, flags, reg_year: regYear, report_reg_year: p.reg_year,
+          advisor_full: creditFull, issued_by: p.issued_by_name, keyed_by: keyedBy, team, counts, flags, reg_year: regYear, report_reg_year: p.reg_year,
           our_reg_year: ourRegYear, car_sold_by_us: ours,
           or_no: p.or_no, or_date: p.or_date, chassis: p.chassis_no, reg_no: p.reg_no,
           model: p.model, model_code: p.model_code, valid_from: p.valid_from, valid_till: p.valid_till, payment_type: p.payment_type,
