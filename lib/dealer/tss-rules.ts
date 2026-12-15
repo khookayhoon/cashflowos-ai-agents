@@ -10,7 +10,9 @@
 //    same year (report's Reg Year, cross-checked with our own sales record when we sold
 //    the car). Service-team packages always count for Service — on older cars they are
 //    ordinary service cases.
-//  • TSS ratio = Sales-team TSS ÷ cars we invoiced (YTD / MTD, by model, by advisor).
+//  • A Sales package counts in the month the CAR was registered (TSS bought in December on a
+//    car registered in November counts for November). Service packages use the paid date.
+//  • TSS ratio = Sales-team TSS ÷ cars sold by registration date (YTD / MTD, by model, by advisor).
 //
 // Pure module (no server imports) so the sync and the pages can both use it.
 

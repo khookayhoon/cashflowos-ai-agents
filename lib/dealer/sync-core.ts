@@ -354,17 +354,20 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
         // Same-registration-year rule applies to the Sales team only; Service-team packages
         // on older cars are normal service cases and always count (for Service).
         const counts = team === 'service' || (!flags.includes('reg_year_other') && !flags.includes('reg_year_unknown'))
-        return { p, short, team, credit, creditFull, keyedBy, ours: !!ours, regYear, ourRegYear, flags, counts }
+        // Month a Sales package counts in = the month the CAR was registered (our sales record);
+        // Service packages, and cars we have no registration date for, use the paid (OR) date.
+        const countDate = team === 'sales' && ours?.reg_date ? ours.reg_date : p.or_date
+        return { p, short, team, credit, creditFull, keyedBy, ours: !!ours, regYear, ourRegYear, flags, counts, countDate }
       })
 
-      const recs = rows.map(({ p, short, team, credit, creditFull, keyedBy, ours, regYear, ourRegYear, flags, counts }) => ({
+      const recs = rows.map(({ p, short, team, credit, creditFull, keyedBy, ours, regYear, ourRegYear, flags, counts, countDate }) => ({
         sync_key: `tss:${p.key}`, category: 'tss',
         status: p.valid_till && p.valid_till < today ? 'expired' : 'active',
         title: `${p.model_code ?? p.model ?? 'Vehicle'} — ${p.reg_no ?? p.chassis_no}`,
         amount: p.amount, due_date: p.valid_till, created_at: atNoonMY(p.or_date), notes: null,
         meta: {
           source: 'dealer-sync', customer: p.customer_name, advisor: credit, advisor_short: short,
-          advisor_full: creditFull, issued_by: p.issued_by_name, keyed_by: keyedBy, team, counts, flags, reg_year: regYear, report_reg_year: p.reg_year,
+          advisor_full: creditFull, issued_by: p.issued_by_name, keyed_by: keyedBy, team, counts, count_date: countDate, flags, reg_year: regYear, report_reg_year: p.reg_year,
           our_reg_year: ourRegYear, car_sold_by_us: ours,
           or_no: p.or_no, or_date: p.or_date, chassis: p.chassis_no, reg_no: p.reg_no,
           model: p.model, model_code: p.model_code, valid_from: p.valid_from, valid_till: p.valid_till, payment_type: p.payment_type,
@@ -372,13 +375,13 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
       }))
       await upsertAll(db, 'records', recs, 'sync_key')
 
-      const years = [...new Set(rows.map(r => Number(r.p.or_date.slice(0, 4))))]
+      const years = [...new Set(rows.flatMap(r => [Number(r.p.or_date.slice(0, 4)), Number(r.countDate.slice(0, 4))]))]
       const outlet = new Map<string, number>()
       for (const y of years) for (let m = 1; m <= 12; m++) outlet.set(`${y}-${String(m).padStart(2, '0')}`, 0)
       const perSa = new Map<string, number>()
       for (const r of rows) {
         if (!r.counts || r.team !== 'sales') continue
-        const ym = r.p.or_date.slice(0, 7)
+        const ym = r.countDate.slice(0, 7)
         outlet.set(ym, (outlet.get(ym) ?? 0) + 1)
         if (r.short) perSa.set(`${ym}|${r.short}`, (perSa.get(`${ym}|${r.short}`) ?? 0) + 1)
       }

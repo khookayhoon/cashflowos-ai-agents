@@ -19,6 +19,7 @@ import { TSS_SHARE } from '@/lib/sa-kpi-defs'
 
 export const dynamic = 'force-dynamic'
 
+const MONTH_NAME = (d: string) => (d ? new Date(d.slice(0, 7) + '-01T00:00:00Z').toLocaleDateString('en-MY', { month: 'short', year: '2-digit', timeZone: 'UTC' }) : '—')
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 1000) / 10}%` : '—')
 
 type Line = { name: string; carsY: number; tssY: number; carsM: number; tssM: number }
@@ -38,7 +39,9 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
     .filter(r => r.category === 'tss' && mine(r))
     .sort((a, b) => String(b.meta?.or_date ?? '').localeCompare(String(a.meta?.or_date ?? '')))
   const orDate = (r: Rec) => String(r.meta?.or_date ?? '')
-  const thisYear = all.filter(r => orDate(r).startsWith(year))
+  // The month a package counts in: Sales = the car's registration month; Service = paid date.
+  const countDate = (r: Rec) => String(r.meta?.count_date ?? r.meta?.or_date ?? '')
+  const thisYear = all.filter(r => countDate(r).startsWith(year))
   const counted = thisYear.filter(r => r.meta?.counts)
   const salesTss = counted.filter(r => r.meta?.team === 'sales')
   const serviceTss = counted.filter(r => r.meta?.team === 'service')
@@ -48,7 +51,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const soldOn = (s: (typeof sales)[number]) => s.reg_date ?? s.invoice_date ?? ''
   const carsY = sales.filter(s => soldOn(s).startsWith(year))
   const carsM = carsY.filter(s => soldOn(s).startsWith(month))
-  const tssM = salesTss.filter(r => orDate(r).startsWith(month))
+  const tssM = salesTss.filter(r => countDate(r).startsWith(month))
 
   // By model group
   const byModel = new Map(ALL_GROUPS.map(g => [g as string, line(g)]))
@@ -60,7 +63,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   for (const r of salesTss) {
     const l = byModel.get(groupOf(groupMap, r.meta?.model_code))!
     l.tssY++
-    if (orDate(r).startsWith(month)) l.tssM++
+    if (countDate(r).startsWith(month)) l.tssM++
   }
   const models = [...byModel.values()].filter(l => l.carsY || l.tssY)
 
@@ -75,7 +78,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   for (const r of salesTss) {
     const l = get(String(r.meta?.advisor ?? '—'))
     l.tssY++
-    if (orDate(r).startsWith(month)) l.tssM++
+    if (countDate(r).startsWith(month)) l.tssM++
   }
   // Advisors from the Master Reference (plus anyone else credited with TSS), best TSS ratio first.
   const isAdvisor = (n: string) => /advisor/i.test(adv.byShort.get(n.toUpperCase())?.role ?? '')
@@ -100,7 +103,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
     const n = String(r.meta?.advisor ?? '—')
     const v = svc.get(n) ?? { y: 0, m: 0 }
     v.y++
-    if (orDate(r).startsWith(month)) v.m++
+    if (countDate(r).startsWith(month)) v.m++
     svc.set(n, v)
   }
   const service = [...svc].sort((a, b) => b[1].y - a[1].y)
@@ -239,7 +242,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
       ) : (
         <table className="tbl">
           <thead>
-            <tr><th>Sold</th><th>Customer</th><th>Car</th><th>Team</th><th>Credited to</th><th>Reg year</th><th>Amount</th><th>Valid till</th></tr>
+            <tr><th>Sold</th><th>Counts in</th><th>Customer</th><th>Car</th><th>Team</th><th>Credited to</th><th>Reg year</th><th>Amount</th><th>Valid till</th></tr>
           </thead>
           <tbody>
             {listed.map(r => {
@@ -247,6 +250,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
               return (
                 <tr key={r.id}>
                   <td data-label="Sold">{dmy(orDate(r))}</td>
+                  <td data-label="Counts in">{countDate(r).slice(0, 7) === orDate(r).slice(0, 7) ? '—' : MONTH_NAME(countDate(r))}</td>
                   <td data-label="Customer">{r.meta?.customer ?? '—'}</td>
                   <td data-label="Car">
                     {r.title}

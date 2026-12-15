@@ -48,9 +48,11 @@ export async function getTssSummary(): Promise<TssSummary> {
     getModelGroupMap(),
   ])
 
-  const thisYear = recs.map(r => r.meta ?? {}).filter(m => String(m.or_date ?? '').startsWith(String(year)) && m.counts)
+  // Month a package counts in: Sales = car's registration month (count_date); Service = paid date.
+  const cd = (m: any) => String(m.count_date ?? m.or_date ?? '')
+  const thisYear = recs.map(r => r.meta ?? {}).filter(m => cd(m).startsWith(String(year)) && m.counts)
   const salesTss = thisYear.filter(m => m.team === 'sales')
-  const tssM = salesTss.filter(m => String(m.or_date).startsWith(month)).length
+  const tssM = salesTss.filter(m => cd(m).startsWith(month)).length
   const carsM = sales.filter(s => (s.reg_date ?? '').startsWith(month)).length
 
   const byGroup: TssSummary['byGroup'] = {}
@@ -58,7 +60,7 @@ export async function getTssSummary(): Promise<TssSummary> {
     const g = groupOf(map, m.model_code)
     const v = (byGroup[g] ??= { tss: 0, tssMtd: 0 })
     v.tss++
-    if (String(m.or_date).startsWith(month)) v.tssMtd++
+    if (cd(m).startsWith(month)) v.tssMtd++
   }
 
   // Advisors (Master Reference role "Sales Advisor") who sold cars this year.
