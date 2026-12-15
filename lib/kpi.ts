@@ -1,6 +1,7 @@
 import 'server-only'
 import { supabase } from './supabase'
 import { KPIS, type KpiDef } from './kpi-defs'
+import { getSsiSummary } from './ssi'
 
 // Builds the Dashboard KPI scorecard for a year (Malaysia time, up to this month).
 
@@ -82,7 +83,20 @@ export async function getScorecard(year = nowMY().year): Promise<{ year: number;
     const latestGap = target != null && last ? Math.round((last.value - target) * 10) / 10 : null
     return { ...base, hasTarget: target != null, hasActual: avg != null, target, actual: avg, latest: last, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0 }
   })
-  return { year, month, cards }
+  // SSI / NPS come from the Toyota SSI export (lib/ssi.ts): YTD is response-weighted and the
+  // "latest" is the newest registration month that is no longer filling.
+  const ssi = year === now.year ? await getSsiSummary().catch(() => null) : null
+  const fromSsi: Record<string, 'ssi' | 'sa' | 'nps'> = { outlet_ssi: 'ssi', sa_ssi: 'sa', outlet_nps: 'nps' }
+  const out = cards.map(c => {
+    const k = fromSsi[c.key]
+    if (!k || !ssi?.hasData) return c
+    const actual = ssi.ytd[k]
+    const latest = ssi.latest && ssi.latest[k] != null ? { month: ssi.latest.month, value: ssi.latest[k] as number } : null
+    const gap = c.target != null && actual != null ? Math.round((actual - c.target) * 10) / 10 : null
+    const latestGap = c.target != null && latest ? Math.round((latest.value - c.target) * 10) / 10 : null
+    return { ...c, hasActual: actual != null, actual, latest, gapPoints: gap, latestGap, onTrack: gap == null ? null : gap >= 0, source: `Toyota SSI export · ${ssi.ytd.n} surveys` }
+  })
+  return { year, month, cards: out }
 }
 
 export async function getSheetTargets(year: number) {

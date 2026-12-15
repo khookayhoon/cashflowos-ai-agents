@@ -11,6 +11,7 @@ import type {
   DealerStock,
   RegisterRow,
   TssPackage,
+  SsiResponse,
 } from './types'
 
 export type VehicleSaleRow = {
@@ -48,6 +49,7 @@ export function detectKind(fileName: string): DealerFileKind | null {
   if (/total_stock/.test(n)) return 'total_stock'
   if (/fdpdetails/.test(n)) return 'fdp_details'
   if (/\btss\b|prepaid/.test(n)) return 'tss_packages'
+  if (/toyotassi|\bssi\b/.test(n)) return 'ssi_survey'
   return null
 }
 
@@ -58,6 +60,7 @@ export const KIND_LABEL: Partial<Record<DealerFileKind, string>> = {
   vehicle_sales: 'Vehicle Sales',
   sales_register: 'Sales Register',
   tss_packages: 'TSS Prepaid',
+  ssi_survey: 'Toyota SSI',
 }
 
 export function sniffKind(buf: Bin): DealerFileKind | null {
@@ -74,6 +77,7 @@ export function sniffKind(buf: Bin): DealerFileKind | null {
     .map(norm)
     .join('|')
   if (text.includes(norm('Prepaid Effective From Date'))) return 'tss_packages'
+  if (text.includes(norm('SSI Scoring')) && text.includes(norm('Staff ID'))) return 'ssi_survey'
   if (text.includes(norm('Sales Adv ID')) && text.includes(norm('HP Amount')) && text.includes(norm('Chassis No.'))) return 'vehicle_sales'
   if (text.includes(norm('Inv Amt (Incl GST)'))) return 'sales_register'
   return null
@@ -774,4 +778,82 @@ function parseTssByHeader(grid: Grid): TssPackage[] {
     })
   }
   return [...out.values()]
+}
+
+// ---------------------------------------------------------------------------
+// Toyota Sales SSI survey export (Qualtrics, one row per response, clean headings).
+// Only survey answers, scores, SA, car and customer NAME are read — phone, email,
+// date of birth, IP address and location columns are never touched.
+// ---------------------------------------------------------------------------
+
+/** Cells → Malaysia calendar date (serials and ISO timestamps are UTC → +8h). */
+function myDate(v: Cell): string | null {
+  if (v == null || v === '') return null
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v < 20000) return null
+    return new Date(Math.round((v - 25569) * 86400_000) + 8 * 3600_000).toISOString().slice(0, 10)
+  }
+  const s = String(v).trim()
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const t = Date.parse(s)
+    return Number.isNaN(t) ? null : new Date(t + 8 * 3600_000).toISOString().slice(0, 10)
+  }
+  return toDate(s)
+}
+
+export function parseSsi(buf: Bin): SsiResponse[] {
+  const wb = XLSX.read(buf, { type: 'array', cellDates: false, raw: true })
+  const name = wb.SheetNames[0]
+  if (!name) return []
+  const rows = XLSX.utils.sheet_to_json<Record<string, Cell>>(wb.Sheets[name], { defval: null, raw: true })
+  if (!rows.length) return []
+  const keys = Object.keys(rows[0])
+  const col = (...prefixes: string[]) => keys.find(k => prefixes.some(p => norm(k).startsWith(norm(p)))) ?? null
+  const exact = (h: string) => keys.find(k => norm(k) === norm(h)) ?? null
+  const C = {
+    id: exact('_recordId') ?? col('Response ID'), rec: col('Recorded Date', '_recordedDate'), reg: col('Vehicle Reg Date'),
+    txnDate: col('Transaction Date'), txn: col('Transaction No'), regNo: col('Registration No'), vin: exact('VIN'),
+    model: col('Model Series'), type: col('Survey Type'), outlet: col('Outlet Code'), staffId: col('Staff ID'),
+    staff: col('Staff Name'), cust: col('Customer Name'), ssi: col('SSI Scoring'), sa: col('SA Scoring'),
+    q2: col('Q2 -'), q2g: col('Q2_NPS_GROUP'), comment: exact('Customer Comment'), commentEn: col('Customer Comment_Translated_EN'),
+    sentiment: exact('Customer Comment - Sentiment'), topics: col('Customer Comment - Topic Hierarchy Level 1'),
+    bad: col('Bad Data'), appeal: col('Appeal Status'),
+  }
+  const Q = Object.fromEntries(['q1', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8'].map(q => [q, col(`${q.toUpperCase()} -`)]))
+  if (!C.id || !C.ssi || !C.staffId) throw new Error('Toyota SSI: missing _recordId / SSI Scoring / Staff ID columns')
+  const get = (r: Record<string, Cell>, k: string | null) => (k ? r[k] ?? null : null)
+  const ans = (v: Cell) => { const s = toStr(v); if (s == null) return null; return s === '0' ? 'No' : s }
+  const num = (r: Record<string, Cell>, k: string | null) => { const v = get(r, k); if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null }
+  const out: SsiResponse[] = []
+  for (const r of rows) {
+    const id = toStr(get(r, C.id))
+    if (!id) continue
+    out.push({
+      record_id: id,
+      recorded_at: myDate(get(r, C.rec)),
+      reg_date: myDate(get(r, C.reg)),
+      txn_date: myDate(get(r, C.txnDate)),
+      txn_no: toStr(get(r, C.txn)),
+      reg_no: toStr(get(r, C.regNo)),
+      vin: toStr(get(r, C.vin)),
+      model_series: toStr(get(r, C.model)),
+      survey_type: toStr(get(r, C.type)),
+      outlet_code: toStr(get(r, C.outlet)),
+      staff_id: toStr(get(r, C.staffId)),
+      staff_name: toStr(get(r, C.staff)),
+      customer_name: toStr(get(r, C.cust)),
+      ssi: num(r, C.ssi),
+      sa: num(r, C.sa),
+      nps: num(r, C.q2),
+      nps_group: toStr(get(r, C.q2g)),
+      answers: Object.fromEntries(Object.entries(Q).map(([q, k]) => [q, ans(get(r, k))])),
+      comment: toStr(get(r, C.comment)),
+      comment_en: toStr(get(r, C.commentEn)),
+      sentiment: toStr(get(r, C.sentiment)),
+      topics: toStr(get(r, C.topics)),
+      bad_data: toStr(get(r, C.bad)),
+      appeal: toStr(get(r, C.appeal)),
+    })
+  }
+  return out
 }

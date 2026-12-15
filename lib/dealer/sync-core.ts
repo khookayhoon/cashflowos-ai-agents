@@ -7,8 +7,8 @@
 //   • orders/stock/allocations missing from the LATEST export are marked inactive (not deleted)
 //   • Cash In bank-disbursement status is recomputed from verified payment proofs each run
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm, parseStock, parseFdp, parseTss } from './parse'
-import type { DealerFileKind, DealerSale, TssPackage } from './types'
+import { detectKind, parseVehicleSales, parseSalesRegister, mergeSales, parseStm, parseStock, parseFdp, parseTss, parseSsi } from './parse'
+import type { DealerFileKind, DealerSale, TssPackage, SsiResponse } from './types'
 import { DISBURSEMENT_CUTOFF } from './types'
 import { detectRefKind, parseMasterReference, parseTargets, parseFdpPlan } from './reference'
 import { isSalesTeamExtra, type TssFlag, type TssTeam } from './tss-rules'
@@ -25,6 +25,7 @@ export type SyncSummary = {
   allocations?: { active: number; gone: number }
   cashIn?: { customerPortions: number; bankDisbursements: number; bankWaiting: number }
   customers?: number
+  ssi?: { exports: number; responses: number; latest: string | null; unmatchedStaff: number }
   tss?: { packages: number; salesTeam: number; serviceTeam: number; notCounted: number; regNoMismatch: number }
   warnings: string[]
 }
@@ -196,7 +197,7 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     // (FDPDetails: several files may be used — one per allocation month; set below.)
     const ignored = summary.files.filter(f => !f.kind).map(f => f.name)
     if (ignored.length) summary.warnings.push(`Not recognised (skipped): ${ignored.join(', ')}`)
-    if (pick.size === 0 && refPick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK, FDPDetails or the TSS prepaid report).')
+    if (pick.size === 0 && refPick.size === 0) throw new Error('No dealer export files found (expected Vehicle Sales, Sales Register, STM Outstanding, TOTAL_STOCK, FDPDetails, the TSS prepaid report or Toyota SSI).')
 
     // ── Master Reference (advisors + model codes) — the sheet is the source of truth ──
     const refFile = refPick.get('master_reference')
@@ -403,6 +404,80 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
         notCounted: rows.filter(r => !r.counts).length,
         regNoMismatch: rows.filter(r => r.flags.includes('reg_no_mismatch')).length,
       }
+    }
+
+    // ── Toyota Sales SSI surveys (every export kept as a dated snapshot) ──
+    //   • records category 'ssi'          — one row per survey response (newest export wins)
+    //   • records category 'ssi_snapshot' — one row per export: date, responses, SSI, SA, NPS
+    //   • sa_kpi ssi_outlet / ssi_sa / nps — per advisor per REGISTRATION month (advisor scorecards)
+    const ssiFiles = files.filter(x => detectKind(x.name) === 'ssi_survey')
+    if (ssiFiles.length) {
+      const parsed: { file: SyncFile; rows: SsiResponse[] }[] = []
+      for (const f of ssiFiles) {
+        try { parsed.push({ file: f, rows: parseSsi(f.data) }) } catch (e: any) { summary.warnings.push(`${f.name}: ${e?.message ?? e} — SSI not read.`) }
+      }
+      const exportedAt = (rows: SsiResponse[]) => rows.map(r => r.recorded_at ?? '').sort().pop() || null
+      parsed.sort((a, b) => String(exportedAt(a.rows)).localeCompare(String(exportedAt(b.rows))))
+      for (const sf of summary.files) if (sf.kind === 'ssi_survey') sf.used = parsed.some(p => p.file.name === sf.name)
+      const advs = await selectAll<{ short_name: string; toyota_id: string | null; full_name: string | null }>((a, b) =>
+        db.from('dealer_advisors').select('short_name,toyota_id,full_name').order('short_name').range(a, b))
+      const byId = new Map(advs.filter(a => a.toyota_id).map(a => [String(a.toyota_id).trim(), a.short_name]))
+      const byName = new Map(advs.filter(a => a.full_name).map(a => [a.full_name!.trim().toUpperCase(), a.short_name]))
+      const shortOf = (r: SsiResponse) => (r.staff_id && byId.get(r.staff_id.trim())) || (r.staff_name && byName.get(r.staff_name.trim().toUpperCase())) || null
+      const score = (rows: SsiResponse[]) => {
+        const n = rows.length
+        const avg = (k: 'ssi' | 'sa') => { const v = rows.map(r => r[k]).filter((x): x is number => x != null); return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : null }
+        const p = rows.filter(r => (r.nps ?? -1) >= 9).length, d = rows.filter(r => r.nps != null && r.nps <= 6).length
+        return { n, ssi: avg('ssi'), sa: avg('sa'), nps: n ? Math.round(((p - d) / n) * 1000) / 10 : null, promoters: p, passives: n - p - d, detractors: d }
+      }
+
+      // Snapshots — one per export, so the page can show "since the previous export".
+      const snaps = parsed.map(({ file, rows }) => {
+        const at = exportedAt(rows)
+        return {
+          sync_key: `ssi_snap:${at}:${rows.length}`, category: 'ssi_snapshot', status: 'snapshot',
+          title: `Toyota SSI export ${at} (${rows.length} surveys)`, amount: 0, due_date: at, created_at: atNoonMY(at), notes: null,
+          meta: { source: 'dealer-sync', file: file.name, exported_at: at, last_reg: rows.map(r => r.reg_date ?? '').sort().pop() || null, ...score(rows) },
+        }
+      })
+      await upsertAll(db, 'records', snaps, 'sync_key')
+
+      // Responses — merge all exports, newest export wins for the same survey.
+      const byRec = new Map<string, SsiResponse>()
+      for (const { rows } of parsed) for (const r of rows) byRec.set(r.record_id, r)
+      const resp = [...byRec.values()]
+      await upsertAll(db, 'records', resp.map(r => {
+        const short = shortOf(r)
+        return {
+          sync_key: `ssi:${r.record_id}`, category: 'ssi', status: String(r.nps_group ?? '').toLowerCase() || 'answered',
+          title: `${r.model_series ?? 'Vehicle'} — ${r.reg_no ?? r.vin ?? r.record_id}`, amount: 0,
+          due_date: r.reg_date, created_at: atNoonMY(r.recorded_at), notes: null,
+          meta: { source: 'dealer-sync', ...r, advisor: short ?? r.staff_name, advisor_short: short, customer: r.customer_name },
+        }
+      }), 'sync_key')
+
+      // Per advisor per registration month → advisor scorecards (replaces the sync's own earlier figures).
+      const groups = new Map<string, SsiResponse[]>()
+      for (const r of resp) {
+        const short = shortOf(r)
+        if (!short || !r.reg_date) continue
+        const k = `${r.reg_date.slice(0, 7)}|${short}`
+        groups.set(k, [...(groups.get(k) ?? []), r])
+      }
+      const years = [...new Set(resp.map(r => Number((r.reg_date ?? '').slice(0, 4))).filter(Boolean))]
+      for (const y of years) await db.from('sa_kpi').delete().eq('year', y).in('metric', ['ssi_outlet', 'ssi_sa', 'nps']).eq('updated_by', 'dealer-sync')
+      const kpiRows: any[] = []
+      for (const [k, rows] of groups) {
+        const [ym, short_name] = k.split('|')
+        const sc = score(rows)
+        const base = { year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), short_name, updated_by: 'dealer-sync', updated_at: nowISO() }
+        if (sc.ssi != null) kpiRows.push({ ...base, metric: 'ssi_outlet', value: sc.ssi })
+        if (sc.sa != null) kpiRows.push({ ...base, metric: 'ssi_sa', value: sc.sa })
+        if (sc.nps != null) kpiRows.push({ ...base, metric: 'nps', value: sc.nps })
+      }
+      await upsertAll(db, 'sa_kpi', kpiRows, 'year,month,short_name,metric')
+      const latest = parsed[parsed.length - 1]
+      summary.ssi = { exports: parsed.length, responses: resp.length, latest: latest ? exportedAt(latest.rows) : null, unmatchedStaff: resp.filter(r => !shortOf(r)).length }
     }
 
     if (run) await db.from('sync_runs').update({ finished_at: nowISO(), ok: true, summary }).eq('id', run.id)

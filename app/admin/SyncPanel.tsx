@@ -29,7 +29,7 @@ export default function SyncPanel({ driveReady, robot, lastRun }: { driveReady: 
       const j = await res.json().catch(() => ({}))
       if (res.ok && j.ok) {
         const s = j.summary || {}
-        setMsg({ ok: true, text: `Done — ${s.sales ?? 0} sales, ${s.orders?.active ?? 0} open orders, ${s.stock?.active ?? 0} stock units, ${s.customers ?? 0} customers${s.tss ? `, ${s.tss.packages} TSS packages (${s.tss.salesTeam} sales · ${s.tss.serviceTeam} service · ${s.tss.notCounted} not counted)` : ''}.${s.warnings?.length ? ' Note: ' + s.warnings.join(' ') : ''}` })
+        setMsg({ ok: true, text: `Done — ${s.sales ?? 0} sales, ${s.orders?.active ?? 0} open orders, ${s.stock?.active ?? 0} stock units, ${s.customers ?? 0} customers${s.ssi ? `, ${s.ssi.responses} SSI surveys (${s.ssi.exports} export${s.ssi.exports === 1 ? '' : 's'})` : ''}${s.tss ? `, ${s.tss.packages} TSS packages (${s.tss.salesTeam} sales · ${s.tss.serviceTeam} service · ${s.tss.notCounted} not counted)` : ''}.${s.warnings?.length ? ' Note: ' + s.warnings.join(' ') : ''}` })
         router.refresh()
       } else setMsg({ ok: false, text: j.message || 'Sync failed.' })
     } catch {

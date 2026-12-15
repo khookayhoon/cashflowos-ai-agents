@@ -635,3 +635,4 @@ code {
 .tss-boards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
 .tss-boards .lb-card { margin: 0; }
 @media (max-width: 1000px) { .tss-boards { grid-template-columns: 1fr; } }
+.tss-page .lb-note { margin: -4px 0 8px; font-size: 12.5px; color: var(--t-dark-grey); }

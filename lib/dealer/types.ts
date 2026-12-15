@@ -99,7 +99,35 @@ export type RegisterRow = {
   invoice_total: number | null
 }
 
-export type DealerFileKind = 'vehicle_sales' | 'sales_register' | 'stm_outstanding' | 'total_stock' | 'fdp_details' | 'tss_packages'
+export type DealerFileKind = 'vehicle_sales' | 'sales_register' | 'stm_outstanding' | 'total_stock' | 'fdp_details' | 'tss_packages' | 'ssi_survey'
+
+/** One Toyota Sales SSI survey response (customer contact details are never kept). */
+export type SsiResponse = {
+  record_id: string
+  recorded_at: string | null // survey answered (Malaysia date)
+  reg_date: string | null    // vehicle registration date — the month a survey counts in
+  txn_date: string | null
+  txn_no: string | null
+  reg_no: string | null
+  vin: string | null
+  model_series: string | null
+  survey_type: string | null
+  outlet_code: string | null
+  staff_id: string | null
+  staff_name: string | null
+  customer_name: string | null
+  ssi: number | null         // Toyota 'SSI Scoring' 0-100
+  sa: number | null          // Toyota 'SA Scoring' 0-100
+  nps: number | null         // Q2 0-10
+  nps_group: string | null   // Promoter / Passive / Detractor
+  answers: Record<string, string | null> // q1, q3..q8: Yes / Partially / No / Not applicable
+  comment: string | null
+  comment_en: string | null
+  sentiment: string | null
+  topics: string | null
+  bad_data: string | null
+  appeal: string | null
+}
 
 /** One TSS (Toyota Service Savers) prepaid service package from the portal's prepaid report. */
 export type TssPackage = {
