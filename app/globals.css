@@ -588,3 +588,46 @@ code {
 .lb-pts.lb-below { color: var(--t-red); }
 .lb-row.lb-weak { background: #FBEAE6; box-shadow: inset 0 0 0 1px #E08A70; }
 .lb-tag { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--t-red) !important; }
+
+/* ── TSS page — Toyota guideline: Arial, black/white text, Toyota Red only as accent ── */
+.tss-page { font-family: Arial, 'Noto Sans', sans-serif; }
+.tss-page .cap { font-size: 14px; color: var(--t-dark-grey); }
+.tss-page .rowlabel { font-size: 15px; color: var(--t-black); }
+.tss-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin: 0 0 24px; }
+.tss-kpis .tk { display: block; background: var(--t-white); border: 1px solid var(--t-grey); border-top: 3px solid var(--t-black); border-radius: var(--r-13); padding: 16px 18px; color: var(--t-black); text-decoration: none; }
+.tss-kpis .tk-target { border-top-color: var(--t-red); }
+.tss-kpis .tk-target .tk-v { color: var(--t-red); }
+.tss-kpis .tk-below { border-top-color: var(--t-red); }
+.tss-kpis .tk-below .tk-v { color: var(--t-red); }
+.tss-kpis .tk-link:hover { border-color: var(--t-black); }
+.tss-kpis .tk-l { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: var(--t-black); line-height: 1.25; }
+.tss-kpis .tk-v { margin: 0; font-size: 36px; font-weight: 700; color: var(--t-black); line-height: 1.1; }
+.tss-kpis .tk-s { margin: 8px 0 0; font-size: 13.5px; color: var(--t-dark-grey); line-height: 1.35; }
+@media (max-width: 1100px) { .tss-kpis { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px) { .tss-kpis { grid-template-columns: 1fr 1fr; } .tss-kpis .tk-v { font-size: 30px; } }
+
+/* Strongest / weakest boxes on the TSS page */
+.tss-page .stat { border-color: var(--t-grey); }
+.tss-page .stat .l { font-size: 14.5px; font-weight: 700; color: var(--t-black); }
+.tss-page .stat .v { font-size: 22px; color: var(--t-black); }
+.tss-page .stat.yes { border-color: var(--t-red); background: var(--t-white); border-top: 3px solid var(--t-red); }
+
+/* TSS leaderboard cards in Toyota colours (overrides the beige sales-board look) */
+.tss-page .lb-card { background: var(--t-white); border-color: var(--t-grey); box-shadow: none; }
+.tss-page .lb-tabs { background: var(--t-light-grey); }
+.tss-page .lb-tabs button { font: 700 13px Arial, sans-serif; color: var(--t-dark-grey); }
+.tss-page .lb-tabs button.on { background: var(--t-black); color: var(--t-white); box-shadow: none; }
+.tss-page .lb-title { font: 700 13px Arial, sans-serif; color: var(--t-black); }
+.tss-page .lb-band { background: var(--t-off-white); }
+.tss-page .lb-top1, .tss-page .lb-top2, .tss-page .lb-top3 { background: var(--t-light-grey); }
+.tss-page .lb-top1 { box-shadow: inset 3px 0 0 var(--t-red); }
+.tss-page .lb-rank { font-size: 15px; color: var(--t-dark-grey); }
+.tss-page .lb-av { font: 700 12px Arial, sans-serif; }
+.tss-page .lb-name { font-size: 16px; color: var(--t-black); }
+.tss-page .lb-id { font: 400 13px Arial, sans-serif; color: var(--t-mid-grey); }
+.tss-page .lb-pts { font: 700 17px Arial, sans-serif; color: var(--t-black); }
+.tss-page .lb-pts.lb-below { color: var(--t-red); }
+.tss-page .lb-row.lb-weak { background: var(--t-white); box-shadow: inset 0 0 0 2px var(--t-red); }
+.tss-page .lb-tag { font: 700 11px Arial, sans-serif; color: var(--t-red) !important; }
+.tss-page .lb-mine { background: var(--t-light-grey); border-color: var(--t-black); }
+.tss-page .tbl { font-size: 14.5px; }

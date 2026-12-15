@@ -17,7 +17,7 @@ export type TssBoardEntry = {
 }
 
 const MEDAL = ['🥇', '🥈', '🥉']
-const TONES = ['#A8553D', '#6B6457', '#4E7A57', '#C0603F']
+const TONES = ['#101010', '#3A3A3A', '#808080', '#EB0A1E'] // Toyota: black, dark grey, mid grey, red
 const tone = (s: string) => TONES[[...s].reduce((n, c) => n + c.charCodeAt(0), 0) % TONES.length]
 const initials = (s: string) => {
   const w = s.replace(/\b(BIN|BINTI|A\/L|A\/P|@)\b/gi, ' ').split(/\s+/).filter(Boolean)

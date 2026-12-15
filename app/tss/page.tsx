@@ -47,6 +47,9 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const salesTss = counted.filter(r => r.meta?.team === 'sales')
   const serviceTss = counted.filter(r => r.meta?.team === 'service')
   const excluded = thisYear.filter(r => !r.meta?.counts)
+  // This year's car sales whose TSS was bought at the Service counter instead of from Sales.
+  const toService = serviceTss.filter(r => r.meta?.car_sold_by_us && Number(r.meta?.our_reg_year) === Number(year))
+  const excludedYears = [...new Set(excluded.map(r => r.meta?.reg_year).filter((y: unknown) => y != null))].sort()
 
   // Cars sold count by REGISTRATION date (invoice date if not registered yet).
   const soldOn = (s: (typeof sales)[number]) => s.reg_date ?? s.invoice_date ?? ''
@@ -95,6 +98,9 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const worstY = pick((a, b) => a.tssY - b.tssY || ratioY(a) - ratioY(b))     // fewest TSS
   const worstPctY = pick((a, b) => ratioY(a) - ratioY(b) || a.tssY - b.tssY)  // worst ratio
   const target = Math.round(TSS_SHARE * 100)
+  const gap = (n: number, d: number) => (d > 0 ? Math.round((n / d - TSS_SHARE) * 1000) / 10 : null)
+  const gapY = gap(salesTss.length, carsY.length)
+  const gapM = gap(tssM.length, carsM.length)
 
   // Service team (who at the service counter sells TSS)
   const svc = new Map<string, { y: number; m: number }>()
@@ -116,18 +122,40 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   ]
 
   return (
-    <>
+    <div className="tss-page">
       <h1 className="ph">TSS 🔧</h1>
       <p className="cap">
         Toyota Service Savers — Sales-team TSS vs cars sold. A package belongs to the team that issued it. Sales TSS counts
         only when the car was registered in {year}; Service TSS counts for any registration year.
       </p>
 
-      <div className="grid">
-        <Stat label={`TSS ratio YTD — ${salesTss.length} TSS / ${carsY.length} cars`} value={pct(salesTss.length, carsY.length)} />
-        <Stat label={`TSS ratio MTD — ${tssM.length} TSS / ${carsM.length} cars`} value={pct(tssM.length, carsM.length)} />
-        <Stat label={`Service-team TSS ${year}`} value={serviceTss.length} />
-        <Stat label="Sales TSS not counted (other reg year)" value={excluded.length} href="/tss?show=excluded" />
+      {/* Five KPI boxes — Toyota palette: black text, red only as the accent */}
+      <div className="tss-kpis">
+        <div className="tk tk-target">
+          <p className="tk-l">Toyota target</p>
+          <p className="tk-v">{target}%</p>
+          <p className="tk-s">Sales-team TSS ÷ cars sold</p>
+        </div>
+        <div className={`tk${gapY != null && gapY < 0 ? ' tk-below' : ''}`}>
+          <p className="tk-l">TSS ratio YTD</p>
+          <p className="tk-v">{pct(salesTss.length, carsY.length)}</p>
+          <p className="tk-s">{salesTss.length} TSS / {carsY.length} cars{gapY != null ? ` · ${gapY >= 0 ? '+' : ''}${gapY} pts vs target` : ''}</p>
+        </div>
+        <div className={`tk${gapM != null && gapM < 0 ? ' tk-below' : ''}`}>
+          <p className="tk-l">TSS ratio MTD</p>
+          <p className="tk-v">{pct(tssM.length, carsM.length)}</p>
+          <p className="tk-s">{tssM.length} TSS / {carsM.length} cars{gapM != null ? ` · ${gapM >= 0 ? '+' : ''}${gapM} pts vs target` : ''}</p>
+        </div>
+        <Link href="/tss?show=service" className="tk tk-link">
+          <p className="tk-l">Our {year} car sales → TSS bought at Service</p>
+          <p className="tk-v">{toService.length}</p>
+          <p className="tk-s">{pct(toService.length, carsY.length)} of {carsY.length} cars sold · lost to Service</p>
+        </Link>
+        <Link href="/tss?show=excluded" className="tk tk-link">
+          <p className="tk-l">Sales TSS not counted ({excludedYears.length ? excludedYears.join(', ') : 'other years'})</p>
+          <p className="tk-v">{excluded.length}</p>
+          <p className="tk-s">Cars registered {excludedYears.length ? `in ${excludedYears.join(', ')}` : 'in another year'}, TSS sold in {year}</p>
+        </Link>
       </div>
 
       {seeAll && ranked.length ? (
@@ -224,6 +252,6 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
           </tbody>
         </table>
       )}
-    </>
+    </div>
   )
 }
