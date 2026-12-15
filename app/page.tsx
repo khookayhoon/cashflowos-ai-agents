@@ -63,10 +63,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     ? Object.fromEntries(((await supabase.from('model_targets').select('model_group,sales_target,order_target').eq('year', nowMY.getUTCFullYear()).eq('month', nowMY.getUTCMonth() + 1)).data ?? [])
         .map((r: any) => [r.model_group, { sales: r.sales_target == null ? null : Number(r.sales_target), orders: r.order_target == null ? null : Number(r.order_target) }]))
     : null
-  const [rows, waiting, funnel, kpi, models, unknownCodes, sa, tss, supply, ssiBySa] = await Promise.all([
-    showMoney ? getRecords() : Promise.resolve([]),
+  const [waiting, funnel, kpi, models, unknownCodes, sa, tss, supply, ssiBySa] = await Promise.all([
     showMoney ? proposedCount() : Promise.resolve(0),
-    notLinked ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
+    // The car-sales pipeline was taken off the management dashboard (Owner, 15 Dec 2026).
+    notLinked || showKpi ? Promise.resolve(null) : getCarFunnel(ownOnly ? user?.advisor_name : null),
     showKpi ? getScorecard() : Promise.resolve(null),
     showKpi ? modelBreakdown(null) : Promise.resolve(null),
     showKpi ? unknownModelCodes() : Promise.resolve([]),
@@ -76,21 +76,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     showKpi ? getSsiByAdvisor().catch(e => { console.error('[KKH] ssi by SA:', e); return null }) : Promise.resolve(null),
   ])
 
-  // ── The Money row ───────────────────────────────────────────────
-  const sum = (cat: string, statuses?: string[]) =>
-    rows
-      .filter(r => r.category === cat && (!statuses || statuses.includes((r.status || '').toLowerCase())))
-      .reduce((s, r) => s + Number(r.amount || 0), 0)
-
-  // Bank money waiting = bank disbursements not yet confirmed received (Admin verifies the proof).
-  const owed = sum('cash_in', ['waiting', 'overdue', 'unpaid', 'pending'])
-  const owedCars = rows.filter(r => r.category === 'cash_in' && ['waiting', 'overdue', 'unpaid', 'pending'].includes((r.status || '').toLowerCase())).length
-
   return (
     <>
       <h1 className="ph">Dashboard</h1>
       {viewAsList.length ? <ViewAsAdvisor advisors={viewAsList} /> : null}
-      <p className="cap">{showMoney ? 'Your car sales pipeline, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
+      <p className="cap">{showKpi ? 'KPIs, models, advisors, the money and what needs your YES.' : showMoney ? 'Your car sales pipeline, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
 
       {/* Row 1 — the car-sales funnel */}
       {notLinked ? (
@@ -154,12 +144,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <p className="kpi-soon-t">Coming soon</p>
           <p className="kpi-foot">FFS stock &amp; cost</p>
         </div>
-        <Link href="/cash-in" className={`kpi-card kpi-link ${owed > 0 ? 'behind' : 'ahead'}`}>
-          <p className="kpi-label">Bank money waiting</p>
-          <div className="kpi-main"><span className="kpi-pct">{rm(owed)}</span></div>
-          <p className="kpi-line"><b>{owedCars}</b> car{owedCars === 1 ? '' : 's'} — bank disbursement not yet confirmed</p>
-          <p className="kpi-foot">Open the Disbursement tab</p>
-        </Link>
+        <div className="kpi-card kpi-soon">
+          <p className="kpi-label">Spare</p>
+          <p className="kpi-soon-t">Reserved</p>
+          <p className="kpi-foot">To be decided</p>
+        </div>
         {canApprove ? (
           <Link href="/approvals" className={`kpi-card kpi-link ${waiting > 0 ? 'behind' : 'ahead'}`}>
             <p className="kpi-label">🙋 Needs your YES</p>
