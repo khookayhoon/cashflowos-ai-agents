@@ -44,13 +44,17 @@ export default function TssBoard({
   const ranked = [...entries].sort((a, b) => {
     const ra = ratio(a[tab]), rb = ratio(b[tab])
     if (ra == null || rb == null) return ra == null && rb == null ? b[tab].tss - a[tab].tss : ra == null ? 1 : -1
-    return rb - ra || b[tab].tss - a[tab].tss || a.name.localeCompare(b.name)
+    // Same ratio: more TSS first, then fewer cars (0% on 1 car ranks above 0% on 3 cars).
+    return rb - ra || b[tab].tss - a[tab].tss || a[tab].cars - b[tab].cars || a.name.localeCompare(b.name)
   })
   const withCars = ranked.filter(e => e[tab].cars > 0)
-  const weakest = withCars.length > 1 ? withCars[withCars.length - 1] : null
+  // Weakest = lowest ratio on the most cars; everyone tied with that row is marked too.
+  const last = withCars.length > 1 ? withCars[withCars.length - 1] : null
+  const isWeakest = (e: TssBoardEntry) =>
+    !!last && ratio(e[tab]) === ratio(last[tab]) && e[tab].cars === last[tab].cars && e[tab].tss === last[tab].tss
   const rankOf = (i: number) => {
     const r = ratio(ranked[i][tab])
-    return r == null ? null : ranked.findIndex(e => ratio(e[tab]) === r && e[tab].tss === ranked[i][tab].tss) + 1
+    return r == null ? null : ranked.findIndex(e => ratio(e[tab]) === r && e[tab].tss === ranked[i][tab].tss && e[tab].cars === ranked[i][tab].cars) + 1
   }
   const half = Math.ceil(ranked.length / 2)
   const myIdx = me ? ranked.findIndex(e => e.key.toUpperCase() === me.toUpperCase()) : -1
@@ -63,7 +67,7 @@ export default function TssBoard({
     const cls = ['lb-row']
     if (!mine && r != null && r <= 3) cls.push(`lb-top${r}`)
     else if ((i % half) % 2 === 0) cls.push('lb-band')
-    if (!mine && weakest === e) cls.push('lb-weak')
+    if (!mine && isWeakest(e)) cls.push('lb-weak')
     if (mine) cls.push('lb-mine')
     return (
       <div className={cls.join(' ')}>
@@ -75,7 +79,7 @@ export default function TssBoard({
         </span>
         <span className={`lb-pts${below ? ' lb-below' : ''}`}>
           {pctText(rt)}
-          {weakest === e && !mine ? <small className="lb-tag"> weakest</small> : null}
+          {isWeakest(e) && !mine ? <small className="lb-tag"> weakest</small> : null}
         </span>
       </div>
     )
