@@ -682,8 +682,15 @@ function parseTssByShape(grid: Grid): TssPackage[] {
     const row = raw.map(c => (typeof c === 'string' ? c.trim() : c))
     const vi = row.findIndex(c => typeof c === 'string' && VIN.test(c))
     if (vi < 0) continue
-    const dates = row.map(cellDate).filter((d): d is string => !!d)
-    if (!dates.length) continue
+    // Dates by position: OR date is the first; before the chassis there may be the
+    // registration (Reg Year — often a full date shown as just the year); after the
+    // chassis come Prepaid Effective From → Till.
+    const dateAt = row.map(cellDate)
+    const idx = dateAt.map((d, i) => (d ? i : -1)).filter(i => i >= 0)
+    if (!idx.length) continue
+    const orIdx = idx[0]
+    const after = idx.filter(i => i > vi).map(i => dateAt[i]!)
+    const regIdx = idx.find(i => i > orIdx && i < vi)
     const chassis = row[vi] as string
     const orNo = (row.find(c => typeof c === 'string' && OR_NO.test(c)) as string | undefined) ?? null
     const modelCode = (row.find(c => typeof c === 'string' && MODEL_CODE.test(c)) as string | undefined) ?? null
@@ -699,13 +706,19 @@ function parseTssByShape(grid: Grid): TssPackage[] {
     // Customer name: the longest letters-only text before the model / chassis columns.
     const before = row.slice(0, mi >= 0 ? mi : vi).filter((c): c is string => typeof c === 'string' && /^[A-Za-z][A-Za-z .,'@/()-]{2,}$/.test(c))
     const customer = before.sort((a, b) => b.length - a.length)[0] ?? null
-    // Reg Year: a bare 4-digit year cell (the row number, amounts and payment type never are).
-    const yc = row.find(c => (typeof c === 'number' && Number.isInteger(c) && c >= 1990 && c <= 2100) || (typeof c === 'string' && /^(19|20)\d{2}$/.test(c)))
-    const key = orNo ? `or:${orNo}` : `ch:${chassis}:${dates[0]}`
+    // Reg Year: a registration date before the chassis, else a bare 4-digit year cell there.
+    let regYear: number | null = regIdx != null ? Number(dateAt[regIdx]!.slice(0, 4)) : null
+    if (regYear == null) {
+      const yc = row.find((c, i) => i > orIdx && i < vi &&
+        ((typeof c === 'number' && Number.isInteger(c) && c >= 1990 && c <= 2100) || (typeof c === 'string' && /^(19|20)\d{2}$/.test(c))))
+      regYear = yc == null ? null : Number(yc)
+    }
+    const orDate = dateAt[orIdx]!
+    const key = orNo ? `or:${orNo}` : `ch:${chassis}:${orDate}`
     out.set(key, {
       key,
-      reg_year: yc == null ? null : Number(yc),
-      or_date: dates[0],
+      reg_year: regYear,
+      or_date: orDate,
       or_no: orNo,
       customer_name: customer,
       model: mi > 0 ? toStr(row[mi - 1]) : null,
@@ -716,8 +729,8 @@ function parseTssByShape(grid: Grid): TssPackage[] {
       issued_by_id: m ? m[1] : null,
       issued_by_name: m ? m[2].trim() : by,
       payment_type: null,
-      valid_from: dates.length >= 3 ? dates[dates.length - 2] : null,
-      valid_till: dates.length >= 2 ? dates[dates.length - 1] : null,
+      valid_from: after.length >= 2 ? after[after.length - 2] : null,
+      valid_till: after.length >= 1 ? after[after.length - 1] : null,
     })
   }
   return [...out.values()]
