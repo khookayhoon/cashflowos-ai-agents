@@ -7,6 +7,7 @@
 import Link from 'next/link'
 import { getRecords, rm, type Rec } from '@/lib/records'
 import Stat from '@/app/_components/Stat'
+import TssBoard from '@/app/_components/TssBoard'
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
 import { getSales, sameAdvisor, todayKL } from '@/lib/dealer/data'
@@ -93,9 +94,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const bestPctY = pick((a, b) => ratioY(b) - ratioY(a) || b.tssY - a.tssY)   // best ratio
   const worstY = pick((a, b) => a.tssY - b.tssY || ratioY(a) - ratioY(b))     // fewest TSS
   const worstPctY = pick((a, b) => ratioY(a) - ratioY(b) || a.tssY - b.tssY)  // worst ratio
-  const bestM = [...ranked].filter(l => l.tssM > 0).sort((a, b) => b.tssM - a.tssM || b.tssM / Math.max(b.carsM, 1) - a.tssM / Math.max(a.carsM, 1))[0] ?? null
   const target = Math.round(TSS_SHARE * 100)
-  const below = (l: Line) => l.carsY > 0 && l.tssY / l.carsY < TSS_SHARE
 
   // Service team (who at the service counter sells TSS)
   const svc = new Map<string, { y: number; m: number }>()
@@ -132,87 +131,31 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
       </div>
 
       {seeAll && ranked.length ? (
-        <>
-          <div className="grid">
-            <Stat label="🏆 Strongest YTD (most TSS)" value={bestY ? `${bestY.name} — ${bestY.tssY} TSS (${pct(bestY.tssY, bestY.carsY)})` : '—'} />
-            <Stat label="🏆 Strongest YTD %" value={bestPctY ? `${bestPctY.name} — ${pct(bestPctY.tssY, bestPctY.carsY)} (${bestPctY.tssY}/${bestPctY.carsY})` : '—'} />
-            <Stat label="⚠️ Weakest YTD (fewest TSS)" value={worstY ? `${worstY.name} — ${worstY.tssY} TSS (${pct(worstY.tssY, worstY.carsY)})` : '—'} yes />
-            <Stat label="⚠️ Weakest YTD %" value={worstPctY ? `${worstPctY.name} — ${pct(worstPctY.tssY, worstPctY.carsY)} (${worstPctY.tssY}/${worstPctY.carsY})` : '—'} yes />
-          </div>
-          <div className="grid">
-            <Stat label="⭐ Strongest MTD" value={bestM ? `${bestM.name} — ${bestM.tssM} TSS (${pct(bestM.tssM, bestM.carsM)})` : '—'} />
-          </div>
-        </>
+        <div className="grid">
+          <Stat label="🏆 Strongest YTD (most TSS)" value={bestY ? `${bestY.name} — ${bestY.tssY} TSS (${pct(bestY.tssY, bestY.carsY)})` : '—'} />
+          <Stat label="🏆 Strongest YTD %" value={bestPctY ? `${bestPctY.name} — ${pct(bestPctY.tssY, bestPctY.carsY)} (${bestPctY.tssY}/${bestPctY.carsY})` : '—'} />
+          <Stat label="⚠️ Weakest YTD (fewest TSS)" value={worstY ? `${worstY.name} — ${worstY.tssY} TSS (${pct(worstY.tssY, worstY.carsY)})` : '—'} yes />
+          <Stat label="⚠️ Weakest YTD %" value={worstPctY ? `${worstPctY.name} — ${pct(worstPctY.tssY, worstPctY.carsY)} (${worstPctY.tssY}/${worstPctY.carsY})` : '—'} yes />
+        </div>
       ) : null}
 
-      <p className="rowlabel">By model — Sales-team TSS vs cars sold</p>
-      <table className="tbl">
-        <thead>
-          <tr><th>Model</th><th>Cars YTD</th><th>TSS YTD</th><th>Ratio YTD</th><th>Cars MTD</th><th>TSS MTD</th><th>Ratio MTD</th></tr>
-        </thead>
-        <tbody>
-          {models.map(l => (
-            <tr key={l.name}>
-              <td data-label="Model">{l.name}</td>
-              <td data-label="Cars YTD">{l.carsY}</td>
-              <td data-label="TSS YTD">{l.tssY}</td>
-              <td data-label="Ratio YTD">{pct(l.tssY, l.carsY)}</td>
-              <td data-label="Cars MTD">{l.carsM}</td>
-              <td data-label="TSS MTD">{l.tssM}</td>
-              <td data-label="Ratio MTD">{pct(l.tssM, l.carsM)}</td>
-            </tr>
-          ))}
-          <tr>
-            <td data-label="Model"><b>Total</b></td>
-            <td data-label="Cars YTD"><b>{carsY.length}</b></td>
-            <td data-label="TSS YTD"><b>{salesTss.length}</b></td>
-            <td data-label="Ratio YTD"><b>{pct(salesTss.length, carsY.length)}</b></td>
-            <td data-label="Cars MTD"><b>{carsM.length}</b></td>
-            <td data-label="TSS MTD"><b>{tssM.length}</b></td>
-            <td data-label="Ratio MTD"><b>{pct(tssM.length, carsM.length)}</b></td>
-          </tr>
-        </tbody>
-      </table>
+      <p className="rowlabel">By model — Sales-team TSS vs cars sold · all models {pct(salesTss.length, carsY.length)} YTD, {pct(tssM.length, carsM.length)} MTD</p>
+      <TssBoard
+        title="TSS by model"
+        target={target}
+        entries={models.map(l => ({ key: l.name, name: l.name, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }))}
+      />
 
       <p className="rowlabel">By advisor — Sales team, best TSS ratio first (target {target}% of cars sold)</p>
-      <table className="tbl">
-        <thead>
-          <tr><th>#</th><th>Advisor</th><th>Cars YTD</th><th>TSS YTD</th><th>Ratio YTD</th><th>vs {target}%</th><th>Cars MTD</th><th>TSS MTD</th><th>Ratio MTD</th></tr>
-        </thead>
-        <tbody>
-          {advisors.map((l, i) => {
-            const weakest = worstPctY === l
-            const low = below(l)
-            const gap = l.carsY > 0 ? Math.round((l.tssY / l.carsY - TSS_SHARE) * 1000) / 10 : null
-            return (
-            <tr key={l.name} style={weakest ? { background: 'rgba(200, 40, 40, 0.12)', fontWeight: 600 } : undefined}>
-              <td data-label="#">{i + 1}</td>
-              <td data-label="Advisor">
-                {l.name}
-                {bestY === l ? ' 🏆' : ''}
-                {bestPctY === l ? ' 🎯' : ''}
-                {bestM === l ? ' ⭐' : ''}
-                {weakest ? <span className="pill overdue" style={{ marginLeft: 6 }}>weakest %</span> : null}
-              </td>
-              <td data-label="Cars YTD">{l.carsY || '—'}</td>
-              <td data-label="TSS YTD">{l.tssY}</td>
-              <td data-label="Ratio YTD" style={low ? { color: 'var(--rust)', fontWeight: 600 } : undefined}>{pct(l.tssY, l.carsY)}</td>
-              <td data-label={`vs ${target}%`} style={low ? { color: 'var(--rust)' } : undefined}>
-                {gap == null ? '—' : `${gap > 0 ? '+' : ''}${gap} pts`}
-              </td>
-              <td data-label="Cars MTD">{l.carsM || '—'}</td>
-              <td data-label="TSS MTD">{l.tssM}</td>
-              <td data-label="Ratio MTD">{pct(l.tssM, l.carsM)}</td>
-            </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      {seeAll ? (
-        <p className="cap" style={{ marginTop: -4 }}>
-          🏆 most TSS YTD · 🎯 best ratio YTD · ⭐ strongest MTD · red ratio = below the {target}% target · shaded row = weakest %.
-        </p>
-      ) : null}
+      <TssBoard
+        title="TSS by advisor"
+        target={target}
+        me={seeAll ? null : adv.short(user.advisor_name)}
+        entries={advisors.map(l => {
+          const id = adv.byShort.get(l.name.toUpperCase())?.toyota_id
+          return { key: l.name, name: l.name, sub: id ? `SA #${id}` : null, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }
+        })}
+      />
 
       {seeAll && service.length ? (
         <>
