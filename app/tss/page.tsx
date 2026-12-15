@@ -15,6 +15,7 @@ import { getModelGroupMap } from '@/lib/models'
 import { ALL_GROUPS, groupOf } from '@/lib/model-defs'
 import { TSS_FLAG_LABEL, type TssFlag } from '@/lib/dealer/tss-rules'
 import { dmy } from '@/lib/fmt-date'
+import { TSS_SHARE } from '@/lib/sa-kpi-defs'
 
 export const dynamic = 'force-dynamic'
 
@@ -74,15 +75,22 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
     l.tssY++
     if (orDate(r).startsWith(month)) l.tssM++
   }
-  const advisors = [...byAdv.values()].filter(l => l.carsY || l.tssY).sort((a, b) => b.tssY - a.tssY || b.carsY - a.carsY)
-  // Strongest = most Sales-team TSS; ties go to the better TSS ratio.
-  const best = (k: 'Y' | 'M') => {
-    const tss = (l: Line) => (k === 'Y' ? l.tssY : l.tssM)
-    const cars = (l: Line) => (k === 'Y' ? l.carsY : l.carsM)
-    return [...advisors].filter(l => tss(l) > 0).sort((a, b) => tss(b) - tss(a) || tss(b) / Math.max(cars(b), 1) - tss(a) / Math.max(cars(a), 1))[0] ?? null
-  }
-  const bestY = best('Y')
-  const bestM = best('M')
+  // Advisors from the Master Reference (plus anyone else credited with TSS), best TSS ratio first.
+  const isAdvisor = (n: string) => adv.byShort.has(n.toUpperCase())
+  const ratioY = (l: Line) => (l.carsY > 0 ? l.tssY / l.carsY : -1)
+  const advisors = [...byAdv.values()]
+    .filter(l => (isAdvisor(l.name) && l.carsY) || l.tssY)
+    .sort((a, b) => ratioY(b) - ratioY(a) || b.tssY - a.tssY)
+  // Ranked = advisors who sold cars this year (a ratio needs cars).
+  const ranked = advisors.filter(l => isAdvisor(l.name) && l.carsY > 0)
+  const pick = (cmp: (a: Line, b: Line) => number) => [...ranked].sort(cmp)[0] ?? null
+  const bestY = pick((a, b) => b.tssY - a.tssY || ratioY(b) - ratioY(a))      // most TSS
+  const bestPctY = pick((a, b) => ratioY(b) - ratioY(a) || b.tssY - a.tssY)   // best ratio
+  const worstY = pick((a, b) => a.tssY - b.tssY || ratioY(a) - ratioY(b))     // fewest TSS
+  const worstPctY = pick((a, b) => ratioY(a) - ratioY(b) || a.tssY - b.tssY)  // worst ratio
+  const bestM = [...ranked].filter(l => l.tssM > 0).sort((a, b) => b.tssM - a.tssM || b.tssM / Math.max(b.carsM, 1) - a.tssM / Math.max(a.carsM, 1))[0] ?? null
+  const target = Math.round(TSS_SHARE * 100)
+  const below = (l: Line) => l.carsY > 0 && l.tssY / l.carsY < TSS_SHARE
 
   // Service team (who at the service counter sells TSS)
   const svc = new Map<string, { y: number; m: number }>()
@@ -99,7 +107,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
   const tabs: [string, string, number][] = [
     ['sales', 'Sales team', salesTss.length],
     ['service', 'Service team', serviceTss.length],
-    ['excluded', 'Not counted', excluded.length],
+    ['excluded', 'Sales — not counted', excluded.length],
     ['all', `All ${year}`, thisYear.length],
   ]
 
@@ -107,22 +115,29 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
     <>
       <h1 className="ph">TSS 🔧</h1>
       <p className="cap">
-        Toyota Service Savers — Sales-team TSS vs cars sold. A package belongs to the team that issued it, and counts only
-        when the car was registered in {year}.
+        Toyota Service Savers — Sales-team TSS vs cars sold. A package belongs to the team that issued it. Sales TSS counts
+        only when the car was registered in {year}; Service TSS counts for any registration year.
       </p>
 
       <div className="grid">
         <Stat label={`TSS ratio YTD — ${salesTss.length} TSS / ${carsY.length} cars`} value={pct(salesTss.length, carsY.length)} />
         <Stat label={`TSS ratio MTD — ${tssM.length} TSS / ${carsM.length} cars`} value={pct(tssM.length, carsM.length)} />
         <Stat label={`Service-team TSS ${year}`} value={serviceTss.length} />
-        <Stat label="Not counted (other reg year)" value={excluded.length} href="/tss?show=excluded" />
+        <Stat label="Sales TSS not counted (other reg year)" value={excluded.length} href="/tss?show=excluded" />
       </div>
 
-      {seeAll && (bestY || bestM) ? (
-        <div className="grid">
-          <Stat label="🏆 Strongest YTD" value={bestY ? `${bestY.name} — ${bestY.tssY} TSS (${pct(bestY.tssY, bestY.carsY)})` : '—'} />
-          <Stat label="🏆 Strongest MTD" value={bestM ? `${bestM.name} — ${bestM.tssM} TSS (${pct(bestM.tssM, bestM.carsM)})` : '—'} />
-        </div>
+      {seeAll && ranked.length ? (
+        <>
+          <div className="grid">
+            <Stat label="🏆 Strongest YTD (most TSS)" value={bestY ? `${bestY.name} — ${bestY.tssY} TSS (${pct(bestY.tssY, bestY.carsY)})` : '—'} />
+            <Stat label="🏆 Strongest YTD %" value={bestPctY ? `${bestPctY.name} — ${pct(bestPctY.tssY, bestPctY.carsY)} (${bestPctY.tssY}/${bestPctY.carsY})` : '—'} />
+            <Stat label="⚠️ Weakest YTD (fewest TSS)" value={worstY ? `${worstY.name} — ${worstY.tssY} TSS (${pct(worstY.tssY, worstY.carsY)})` : '—'} yes />
+            <Stat label="⚠️ Weakest YTD %" value={worstPctY ? `${worstPctY.name} — ${pct(worstPctY.tssY, worstPctY.carsY)} (${worstPctY.tssY}/${worstPctY.carsY})` : '—'} yes />
+          </div>
+          <div className="grid">
+            <Stat label="⭐ Strongest MTD" value={bestM ? `${bestM.name} — ${bestM.tssM} TSS (${pct(bestM.tssM, bestM.carsM)})` : '—'} />
+          </div>
+        </>
       ) : null}
 
       <p className="rowlabel">By model — Sales-team TSS vs cars sold</p>
@@ -154,35 +169,49 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
         </tbody>
       </table>
 
-      <p className="rowlabel">By advisor — Sales team, most TSS first</p>
+      <p className="rowlabel">By advisor — Sales team, best TSS ratio first (target {target}% of cars sold)</p>
       <table className="tbl">
         <thead>
-          <tr><th>#</th><th>Advisor</th><th>Cars YTD</th><th>TSS YTD</th><th>Ratio YTD</th><th>Cars MTD</th><th>TSS MTD</th><th>Ratio MTD</th></tr>
+          <tr><th>#</th><th>Advisor</th><th>Cars YTD</th><th>TSS YTD</th><th>Ratio YTD</th><th>vs {target}%</th><th>Cars MTD</th><th>TSS MTD</th><th>Ratio MTD</th></tr>
         </thead>
         <tbody>
-          {advisors.map((l, i) => (
-            <tr key={l.name}>
+          {advisors.map((l, i) => {
+            const weakest = worstPctY === l
+            const low = below(l)
+            const gap = l.carsY > 0 ? Math.round((l.tssY / l.carsY - TSS_SHARE) * 1000) / 10 : null
+            return (
+            <tr key={l.name} style={weakest ? { background: 'rgba(200, 40, 40, 0.12)', fontWeight: 600 } : undefined}>
               <td data-label="#">{i + 1}</td>
               <td data-label="Advisor">
                 {l.name}
                 {bestY === l ? ' 🏆' : ''}
+                {bestPctY === l ? ' 🎯' : ''}
                 {bestM === l ? ' ⭐' : ''}
+                {weakest ? <span className="pill overdue" style={{ marginLeft: 6 }}>weakest %</span> : null}
               </td>
               <td data-label="Cars YTD">{l.carsY || '—'}</td>
               <td data-label="TSS YTD">{l.tssY}</td>
-              <td data-label="Ratio YTD">{pct(l.tssY, l.carsY)}</td>
+              <td data-label="Ratio YTD" style={low ? { color: 'var(--rust)', fontWeight: 600 } : undefined}>{pct(l.tssY, l.carsY)}</td>
+              <td data-label={`vs ${target}%`} style={low ? { color: 'var(--rust)' } : undefined}>
+                {gap == null ? '—' : `${gap > 0 ? '+' : ''}${gap} pts`}
+              </td>
               <td data-label="Cars MTD">{l.carsM || '—'}</td>
               <td data-label="TSS MTD">{l.tssM}</td>
               <td data-label="Ratio MTD">{pct(l.tssM, l.carsM)}</td>
             </tr>
-          ))}
+            )
+          })}
         </tbody>
       </table>
-      {seeAll ? <p className="cap" style={{ marginTop: -4 }}>🏆 strongest YTD · ⭐ strongest MTD (most TSS; ties go to the better ratio).</p> : null}
+      {seeAll ? (
+        <p className="cap" style={{ marginTop: -4 }}>
+          🏆 most TSS YTD · 🎯 best ratio YTD · ⭐ strongest MTD · red ratio = below the {target}% target · shaded row = weakest %.
+        </p>
+      ) : null}
 
       {seeAll && service.length ? (
         <>
-          <p className="rowlabel">Service team TSS (for reference — not in the ratio)</p>
+          <p className="rowlabel">Service team TSS {year} — all registration years (not in the ratio)</p>
           <table className="tbl">
             <thead><tr><th>Staff</th><th>TSS YTD</th><th>TSS MTD</th></tr></thead>
             <tbody>

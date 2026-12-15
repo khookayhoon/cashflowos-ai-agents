@@ -351,7 +351,9 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
         if (ours && ours.reg_no && p.reg_no && plate(ours.reg_no) !== plate(p.reg_no)) flags.push('reg_no_mismatch')
         if (regYear == null) flags.push('reg_year_unknown')
         else if (regYear !== Number(p.or_date.slice(0, 4))) flags.push('reg_year_other')
-        const counts = !flags.includes('reg_year_other') && !flags.includes('reg_year_unknown')
+        // Same-registration-year rule applies to the Sales team only; Service-team packages
+        // on older cars are normal service cases and always count (for Service).
+        const counts = team === 'service' || (!flags.includes('reg_year_other') && !flags.includes('reg_year_unknown'))
         return { p, short, team, credit, creditFull, keyedBy, ours: !!ours, regYear, ourRegYear, flags, counts }
       })
 
