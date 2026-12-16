@@ -4,47 +4,52 @@
 import Link from 'next/link'
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
-import { PROOF_LABEL } from '@/lib/dealer/types'
 import {
   advisorUnlinked,
   DISBURSEMENT_LABEL,
   filterSales,
   fmtDate,
   fmtMonth,
-  getPendingProofs,
   getSales,
   todayKL,
   type Disbursement,
 } from '@/lib/dealer/data'
 import Stat from '@/app/_components/Stat'
 import ProofUpload from '@/app/_components/ProofUpload'
-import ProofReview, { ProofLinks } from '@/app/_components/ProofReview'
+import { ProofLinks } from '@/app/_components/ProofReview'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 import { getSituation } from '@/lib/situation'
 import SalesSituation from '@/app/_components/SalesSituation'
+import SaleBoard, { type SaleBoardEntry } from '@/app/_components/SaleBoard'
+import { saCommitments } from '@/lib/sa'
+import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
 const MAX_ROWS = 300
 const PILL: Record<Disbursement, string> = { cash: '', before_cutoff: 'paid', received: 'paid', submitted: 'pending', awaiting: 'waiting' }
-const rmFmt = (n: number) => 'RM ' + Number(n || 0).toLocaleString('en-MY', { maximumFractionDigits: 2 })
 
-export default async function Sales({ searchParams }: { searchParams: Promise<{ q?: string; month?: string; model?: string }> }) {
+export default async function Sales({ searchParams }: { searchParams: Promise<{ q?: string; month?: string; model?: string; sa?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor', 'admin'])
   const sp = await searchParams
   const q = typeof sp.q === 'string' ? sp.q.slice(0, 80) : ''
-  const month = typeof sp.month === 'string' && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : ''
+  // The list opens on this month; "all" shows every month.
+  const monthParam = typeof sp.month === 'string' && (sp.month === 'all' || /^\d{4}-\d{2}$/.test(sp.month)) ? sp.month : null
 
   const unlinked = advisorUnlinked(user)
   const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
   // Month situation: management only (Owner, Manager, Executive).
   const showSituation = ['owner', 'manager', 'executive'].includes(user.role)
-  const [all, pending, groupMap, adv, situation] = await Promise.all([
-    getSales(user), getPendingProofs(user), getModelGroupMap(), getAdvisors(),
+  const [all, , groupMap, adv, situation, commits, outletYear] = await Promise.all([
+    getSales(user), Promise.resolve(null), getModelGroupMap(), getAdvisors(),
     showSituation ? getSituation().catch(e => { console.error('[KKH] situation:', e); return null }) : Promise.resolve(null),
+    showSituation ? saCommitments().catch(e => { console.error('[KKH] Sales: commitments:', e?.message); return null }) : Promise.resolve(null),
+    showSituation
+      ? supabase.from('outlet_targets').select('*').eq('year', Number(todayKL().slice(0, 4))).then(r => (r.data ?? []) as any[], () => [] as any[])
+      : Promise.resolve([] as any[]),
   ])
 
   const today = todayKL()
@@ -52,13 +57,68 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   const thisMonth = today.slice(0, 7)
   // A sale counts in the month the car was REGISTERED (invoice date if not registered yet).
   const saleDate = (s: (typeof all)[number]) => s.reg_date ?? s.invoice_date ?? ''
-  const ytd = all.filter(s => saleDate(s).startsWith(year)).length
+  const month = monthParam === 'all' ? '' : monthParam ?? thisMonth
+  const ytdRows = all.filter(s => saleDate(s).startsWith(year))
+  const ytd = ytdRows.length
   const mtd = all.filter(s => saleDate(s).startsWith(thisMonth)).length
   const financed = all.filter(s => s.financed).length
   const awaiting = all.filter(s => s.disbursement === 'awaiting' || s.disbursement === 'submitted').length
 
+  // Day of month (Malaysia time) for pace lines.
+  const day = Number(today.slice(8, 10))
+  const monthNo = Number(today.slice(5, 7))
+  const daysInMonth = new Date(Date.UTC(Number(year), monthNo, 0)).getUTCDate()
+  const monthLabel = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][monthNo - 1]
+
   const months = [...new Set(all.map(s => saleDate(s).slice(0, 7)).filter(Boolean))].sort().reverse()
-  const filtered = filterSales(all, { q, month }).map(s => ({ ...s, group: groupOf(groupMap, s.model_code) }))
+  const saOpts = [...new Set(all.map(s => adv.short(s.advisor_name, s.advisor_code)))].filter(n => n && n !== '—').sort()
+  const sa = typeof sp.sa === 'string' && saOpts.includes(sp.sa) ? sp.sa : null
+  // Newest registration first (cars not registered yet use the invoice date).
+  const filtered = filterSales(all, { q, month })
+    .filter(s => !sa || adv.short(s.advisor_name, s.advisor_code) === sa)
+    .sort((a, b) => saleDate(b).localeCompare(saleDate(a)))
+    .map(s => ({ ...s, group: groupOf(groupMap, s.model_code) }))
+  const qs = (extra: Record<string, string | null>) => {
+    const p = new URLSearchParams()
+    if (q) p.set('q', q)
+    if (monthParam) p.set('month', monthParam)
+    if (model) p.set('model', model)
+    if (sa) p.set('sa', sa)
+    for (const [k, v] of Object.entries(extra)) { if (v == null) p.delete(k); else p.set(k, v) }
+    const t = p.toString()
+    return t ? `/sales?${t}` : '/sales'
+  }
+
+  // ── Top boxes (management) ──
+  const outletNow = outletYear.find(r => Number(r.month) === monthNo)
+  const hiewaM = outletNow?.sales != null ? Number(outletNow.sales) : null
+  const toyotaM = outletNow?.toyota_sales != null ? Number(outletNow.toyota_sales) : null
+  const paceOf = (t: number | null) => (t != null ? Math.round((t * day) / daysInMonth) : null)
+  const pctOf = (n: number, t: number | null) => (t ? Math.round((n / t) * 1000) / 10 : null)
+  const hiewaYear = outletYear.reduce((n, r) => n + Number(r.sales || 0), 0) || null
+  // Year pace = earlier months' targets + this month's target by days passed.
+  const hiewaYearPace = hiewaYear != null
+    ? Math.round(outletYear.filter(r => Number(r.month) < monthNo).reduce((n, r) => n + Number(r.sales || 0), 0) + (hiewaM ?? 0) * day / daysInMonth)
+    : null
+  const ytdFinanced = ytdRows.filter(s => s.financed).length
+
+  // ── SA sales board ──
+  const comingBy = new Map<string, number>()
+  for (const c of situation?.forecastList ?? []) {
+    const n = adv.short(c.advisor_name)
+    comingBy.set(n, (comingBy.get(n) ?? 0) + 1)
+  }
+  const board: SaleBoardEntry[] = (commits?.rows ?? [])
+    .filter(r => r.short && r.short.toUpperCase() !== 'OFFICE' && (r.salesYtd > 0 || r.salesMtd > 0 || r.commitMtd != null || comingBy.has(r.short)))
+    .map(r => {
+      const coming = comingBy.get(r.short) ?? 0
+      return {
+        sa: r.short,
+        href: qs({ sa: sa === r.short ? null : r.short }),
+        month: { registered: r.salesMtd, coming, forecast: r.salesMtd + coming, commit: r.commitMtd, expected: r.expectedToday },
+        ytd: { registered: r.salesYtd, productivity: r.productivity, target: r.productivityTarget, pct: r.productivityPct, expected: r.ytdProdTarget, months: r.activeMonths },
+      }
+    })
   const modelCounts = emptyCounts()
   for (const s of filtered) modelCounts[s.group]++
   const rows = model ? filtered.filter(s => s.group === model) : filtered
@@ -68,7 +128,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   return (
     <>
       <h1 className="ph">Sales 🚗</h1>
-      <p className="cap">Cars invoiced, who bought them, and whether the bank money has landed.</p>
+      <p className="cap">Cars sold (counted by <b>registration</b> date), the forecast for the month, and who sold them.</p>
 
       {unlinked ? (
         <div className="banner info">
@@ -76,79 +136,80 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
         </div>
       ) : null}
 
+      {showSituation ? (
+        <div className="tss-page">
+          {(() => {
+            const sold = situation?.sales ?? mtd
+            const fc = situation?.forecast ?? null
+            const tPace = paceOf(toyotaM), hPace = paceOf(hiewaM)
+            const gap = fc != null && hiewaM != null ? fc - hiewaM : null
+            return (
+              <div className="tss-kpis order-kpis">
+                <div className={`tk${tPace != null && sold < tPace ? ' tk-below' : ''}`}>
+                  <p className="tk-l">MTD Sales vs Toyota Target</p>
+                  <p className="tk-v">{sold} / {toyotaM ?? '—'}{toyotaM ? <small> · {pctOf(sold, toyotaM)}%</small> : null}</p>
+                  <p className="tk-s">{toyotaM ? `${tPace} expected by today (day ${day} of ${daysInMonth})` : 'Toyota sales target not set yet — Targets & Commitments › Outlet › Toyota Sales'}</p>
+                </div>
+                <div className={`tk${hPace != null && sold < hPace ? ' tk-below' : ''}`}>
+                  <p className="tk-l">MTD Sales vs Hiewa Target</p>
+                  <p className="tk-v">{sold} / {hiewaM ?? '—'}{hiewaM ? <small> · {pctOf(sold, hiewaM)}%</small> : null}</p>
+                  <p className="tk-s">{hiewaM ? `${hPace} expected by today (day ${day} of ${daysInMonth})` : 'No Hiewa sales target in the sheet'}</p>
+                </div>
+                <div className="tk">
+                  <p className="tk-l">Forecast</p>
+                  <p className="tk-v">{fc ?? '—'}</p>
+                  <p className="tk-s">{situation ? `${situation.sales} registered + ${situation.taggedToCome} orders with a car linked` : 'Forecast not available'}</p>
+                </div>
+                <div className={`tk${fc != null && hiewaM != null && fc < hiewaM ? ' tk-below' : ''}`}>
+                  <p className="tk-l">Forecast vs Hiewa Target</p>
+                  <p className="tk-v">{fc != null && hiewaM ? `${pctOf(fc, hiewaM)}%` : '—'}</p>
+                  <p className="tk-s">{gap == null ? '—' : gap >= 0 ? `+${gap} above the ${hiewaM} target` : `${-gap} short of the ${hiewaM} target`}</p>
+                </div>
+                <div className={`tk${hiewaYearPace != null && ytd < hiewaYearPace ? ' tk-below' : ''}`}>
+                  <p className="tk-l">YTD Sales vs Hiewa Target</p>
+                  <p className="tk-v">{ytd} / {hiewaYear ?? '—'}{hiewaYear ? <small> · {pctOf(ytd, hiewaYear)}%</small> : null}</p>
+                  <p className="tk-s">{hiewaYearPace != null ? `${hiewaYearPace} expected by today · ` : ''}{ytdFinanced} financed · {ytd - ytdFinanced} cash</p>
+                </div>
+              </div>
+            )
+          })()}
+        </div>
+      ) : (
+        <div className="grid">
+          <Stat label={`Cars registered ${year}`} value={ytd} />
+          <Stat label="This month" value={mtd} />
+          <Stat label="Financed / Cash" value={`${financed} / ${all.length - financed}`} />
+          <Stat label="Awaiting bank disbursement" value={awaiting} yes={awaiting > 0} />
+        </div>
+      )}
+
       {situation ? <SalesSituation s={situation} shortName={n => (n ? adv.short(n) : '—')} /> : null}
 
-      <div className="grid">
-        <Stat label={`Cars invoiced ${year}`} value={ytd} />
-        <Stat label="This month" value={mtd} />
-        <Stat label="Financed / Cash" value={`${financed} / ${all.length - financed}`} />
-        <Stat label="Awaiting bank disbursement" value={awaiting} yes={awaiting > 0} />
-      </div>
-
-      {can.verifyPayment(user.role) ? (
-        <section className="abox red">
-          <div className="abox-h">
-            <h2>Payment proofs to check</h2>
-            <span className="abox-count">{pending.length}</span>
-          </div>
-          <div className="abox-b flush">
-            {pending.length === 0 ? (
-              <p className="dt-none">All caught up — no proofs waiting. 🎉</p>
-            ) : (
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    <th>File</th>
-                    <th>Payment for</th>
-                    <th>Amount</th>
-                    <th>Received</th>
-                    <th>Car</th>
-                    <th>Uploaded by</th>
-                    <th>Decision</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pending.map(p => (
-                    <tr key={p.id}>
-                      <td data-label="File">
-                        <a href={`/proofs/view/${p.id}`} target="_blank" rel="noopener noreferrer">
-                          {p.file_mime === 'application/pdf' ? '📄' : '🖼️'} View
-                        </a>
-                      </td>
-                      <td data-label="Payment for">{PROOF_LABEL[p.kind] ?? p.kind}</td>
-                      <td data-label="Amount">{rmFmt(p.amount)}</td>
-                      <td data-label="Received">{fmtDate(p.received_date)}</td>
-                      <td data-label="Car">
-                        {p.car}
-                        {p.customer_name ? <span className="dt-sub">{p.customer_name}</span> : null}
-                      </td>
-                      <td data-label="Uploaded by">
-                        {p.uploaded_by_name ?? '—'}
-                        {p.note ? <span className="dt-sub">“{p.note}”</span> : null}
-                      </td>
-                      <td data-label="Decision"><ProofReview id={p.id} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
+      {showSituation && board.length ? (
+        <div className="tss-page">
+          <p className="rowlabel">SA sales · click a name to show their sales</p>
+          <SaleBoard entries={board} monthLabel={monthLabel} active={sa} />
+        </div>
       ) : null}
 
-      <ModelPills path="/sales" counts={modelCounts} active={model} params={{ q, month }} />
+      <ModelPills path="/sales" counts={modelCounts} active={model} params={{ q, month: monthParam ?? '', sa: sa ?? '' }} />
 
       <form className="dt-filter" method="get" role="search">
         {model ? <input type="hidden" name="model" value={model} /> : null}
         <label htmlFor="sales-q" className="sr">Search sales</label>
         <input id="sales-q" name="q" type="search" defaultValue={q} placeholder="Model, customer, reg, chassis, advisor…" />
-        <label htmlFor="sales-month" className="sr">Invoice month</label>
-        <select id="sales-month" name="month" defaultValue={month}>
-          <option value="">All months</option>
-          {months.map(m => <option key={m} value={m}>{fmtMonth(m)}</option>)}
+        <label htmlFor="sales-month" className="sr">Registration month</label>
+        <select id="sales-month" name="month" defaultValue={month || 'all'} title="Registration month">
+          <option value="all">All months</option>
+          {months.map(m => <option key={m} value={m}>Registered {fmtMonth(m)}</option>)}
+        </select>
+        <label htmlFor="sales-sa" className="sr">Advisor</label>
+        <select id="sales-sa" name="sa" defaultValue={sa ?? ''}>
+          <option value="">All advisors</option>
+          {saOpts.map(n => <option key={n} value={n}>{n}</option>)}
         </select>
         <button type="submit" className="btn">Filter</button>
-        {q || month || model ? <Link href="/sales" className="btn ghost">Clear</Link> : null}
+        {q || monthParam || model || sa ? <Link href="/sales" className="btn ghost">Clear</Link> : null}
       </form>
 
       {all.length === 0 ? (
@@ -158,18 +219,19 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
             : 'No sales yet — they’ll appear here after the first sync from Drive.'}
         </div>
       ) : rows.length === 0 ? (
-        <div className="empty">No sales match that filter. <Link href="/sales">Show all</Link></div>
+        <div className="empty">No sales match that filter. <Link href={qs({ month: 'all', q: null, sa: null, model: null })}>Show all</Link></div>
       ) : (
         <>
           <p className="rowlabel">
-            {rows.length === all.length ? `${rows.length} sales` : `${rows.length} of ${all.length} sales`}
+            {month ? `Registered ${fmtMonth(month)}` : 'All months'}{sa ? ` · ${sa}` : ''} — {rows.length} car{rows.length === 1 ? '' : 's'}
+            {month ? <> · <Link href={qs({ month: 'all' })}>show all months</Link></> : null}
             {rows.length > MAX_ROWS ? ` — showing the newest ${MAX_ROWS}; use the filter to narrow down` : ''}
           </p>
           <table className="tbl">
             <thead>
               <tr>
-                <th>Invoice date</th>
-                <th>Invoice no</th>
+                <th>Reg date</th>
+                <th>Invoice</th>
                 <th>Model</th>
                 <th>Colour</th>
                 <th>Reg no</th>
@@ -183,8 +245,8 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
             <tbody>
               {shown.map(s => (
                 <tr key={s.chassis_no}>
-                  <td data-label="Invoice date">{fmtDate(s.invoice_date)}</td>
-                  <td data-label="Invoice no">{s.invoice_no ?? '—'}</td>
+                  <td data-label="Reg date">{s.reg_date ? fmtDate(s.reg_date) : <span className="muted">Not registered</span>}</td>
+                  <td data-label="Invoice">{s.invoice_no ?? '—'}<span className="dt-sub">{fmtDate(s.invoice_date)}</span></td>
                   <td data-label="Model">
                     <b>{s.group}</b> {s.model_code ?? '—'}
                     <span className="dt-sub">{s.chassis_no}</span>
