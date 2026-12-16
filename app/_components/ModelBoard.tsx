@@ -26,7 +26,7 @@ const initials = (s: string) => {
   return ((w[0]?.[0] ?? '') + (w[1]?.[0] ?? w[0]?.[1] ?? '')).toUpperCase()
 }
 
-export default function ModelBoard({ rows, tss, tssTarget = 15, rap, monthTargets, monthLabel, supply }: { rows: ModelRow[]; tss?: TssByGroup | null; tssTarget?: number; rap?: Record<string, number> | null; monthTargets?: ModelMonthTargets | null; monthLabel?: string; supply?: Record<string, Supply> | null }) {
+export default function ModelBoard({ rows, tss, tssTarget = 15, rap, monthTargets, monthLabel, supply, slowest }: { rows: ModelRow[]; tss?: TssByGroup | null; tssTarget?: number; rap?: Record<string, number> | null; monthTargets?: ModelMonthTargets | null; monthLabel?: string; supply?: Record<string, Supply> | null; slowest?: Record<string, { code: string; days: number | null; ffs: number }> | null }) {
   const [tab, setTab] = useState<'oap' | 'rap'>('oap')
   const planOf = (r: ModelRow) => (tab === 'rap' ? rap?.[r.group] ?? r.oap : r.oap)
   const pct = (r: ModelRow) => { const p = planOf(r); return p ? Math.round((r.salesYtd / p) * 1000) / 10 : null }
@@ -59,6 +59,7 @@ export default function ModelBoard({ rows, tss, tssTarget = 15, rap, monthTarget
           <Link href={`/sales?model=${encodeURIComponent(r.group)}`} className="mb-link">{r.group}</Link>
           {sp && sp.short >= 3 ? <span className="mb-tag short">short ≈{sp.short}: {sp.waiting} waiting · {sp.free} free + {sp.incoming} incoming</span> : null}
           {sp && sp.aged > 0 ? <span className="mb-tag slow">aging: {sp.aged} free &gt; 90 days{sp.oldestFree ? ` · oldest ${dmy(sp.oldestFree)}` : ''}</span> : null}
+          {(() => { const v = slowest?.[r.group]; return v && (v.days == null || v.days > 60) ? <span className="mb-tag slow">slowest: {v.code} {v.days == null ? 'no sales' : v.days > 180 ? '180+ days' : `${v.days} days`} to clear ({v.ffs} free)</span> : null })()}
           <span className="mb-line">
             <b>Sales</b> {r.salesYtd} / {planOf(r) ?? '—'} · MTD {r.salesMtd}{mt?.sales != null ? <> / <span className={r.salesMtd < mt.sales ? 'neg' : ''}>{mt.sales}</span></> : null}
             {tss ? <> · TSS {t} (<span className={tp != null && tp < tssTarget ? 'neg' : ''}>{tp == null ? '—' : `${tp}%`}</span>)</> : null}

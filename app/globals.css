@@ -807,3 +807,21 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .sos-notice ul { margin: 6px 0; padding-left: 18px; }
 .req-tbl td { white-space: normal; vertical-align: top; }
 .req-act, .req-cands { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Dashboard: Needs you today + Process this month */
+.attn-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 0 20px; }
+.attn { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--t-grey); border-radius: var(--r-13); background: var(--t-white); color: var(--t-dark-grey); text-decoration: none; }
+.attn b { font-size: 26px; color: var(--t-black); line-height: 1.1; }
+.attn span { font-size: 12.5px; }
+.attn.on { border-top: 3px solid var(--t-red); }
+.attn.on b { color: var(--t-red); }
+.attn:hover { border-color: var(--t-black); }
+@media (max-width: 1100px) { .attn-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.proc-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.proc-step { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 10px 22px; border-radius: 10px; background: #f6f6f6; color: var(--t-black); text-decoration: none; }
+.proc-step.behind .proc-v { color: var(--t-red); }
+.proc-arrow { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); color: var(--t-dark-grey); font-weight: 700; }
+.proc-k { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--t-dark-grey); }
+.proc-v { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.proc-v small { font-size: .55em; color: var(--t-dark-grey); }
+.proc-s { font-size: 12px; color: var(--t-dark-grey); }

@@ -18,6 +18,8 @@ import AdvisorDashboard from '@/app/_components/AdvisorDashboard'
 import ViewAsAdvisor from '@/app/_components/ViewAsAdvisor'
 import { getAdvisors } from '@/lib/advisors'
 import { getTssSummary } from '@/lib/tss'
+import { getDashProcess } from '@/lib/dashboard-process'
+import { getCommission } from '@/lib/commission'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,6 +65,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     ? Object.fromEntries(((await supabase.from('model_targets').select('model_group,sales_target,order_target').eq('year', nowMY.getUTCFullYear()).eq('month', nowMY.getUTCMonth() + 1)).data ?? [])
         .map((r: any) => [r.model_group, { sales: r.sales_target == null ? null : Number(r.sales_target), orders: r.order_target == null ? null : Number(r.order_target) }]))
     : null
+  const [dash, comm] = showKpi && user
+    ? await Promise.all([
+        getDashProcess(user).catch(e => { console.error('[KKH] dash process:', e); return null }),
+        getCommission().catch(e => { console.error('[KKH] commission:', e); return null }),
+      ])
+    : [null, null]
   const [waiting, funnel, kpi, models, unknownCodes, sa, tss, supply, ssiBySa] = await Promise.all([
     showMoney ? proposedCount() : Promise.resolve(0),
     // The car-sales pipeline was taken off the management dashboard (Owner, 15 Dec 2026).
@@ -89,9 +97,58 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <FunnelBar title={ownOnly ? 'Your car sales pipeline' : 'Car sales pipeline'} stages={funnel.stages} />
       ) : null}
 
+      {/* Needs you today + Process this month (owner, 16 Dec 2026) — management only */}
+      {dash ? (() => {
+        const a = dash.attention, p = dash.process
+        const items: { label: string; n: number; href: string }[] = [
+          { label: '🆘 SOS waiting', n: a.sos, href: '/leads' },
+          { label: '📥 Stock requests', n: a.stockReq, href: '/stock' },
+          { label: 'Loan approved > 3 days, no order', n: a.loanAtRisk, href: '/leads?f=approved' },
+          { label: 'Overdue follow-ups', n: a.overdue, href: '/leads?f=overdue' },
+          { label: 'Cancelled — no reason', n: a.cancelNoReason, href: '/orders' },
+          ...(canApprove ? [{ label: '🙋 Approvals (YES)', n: waiting, href: '/approvals' }] : []),
+        ]
+        const pc = (x: number, d: number | null) => (d ? `${Math.round((x / d) * 100)}%` : '—')
+        const conv = (x: number, d: number) => (d ? `${Math.round((x / d) * 100)}%` : '—')
+        const steps = [
+          { k: 'Activities', v: p.activities, t: p.activityTarget, href: '/activities', sub: `${pc(p.activities, p.activityTarget)} of the activity rule` },
+          { k: 'Leads', v: p.leads, t: p.leadsNeeded, href: '/leads', sub: `${pc(p.leads, p.leadsNeeded)} of leads needed` },
+          { k: 'Test drives', v: p.testDrives, t: null, href: '/leads?f=td', sub: `${conv(p.testDrives, p.leads)} of leads` },
+          { k: 'Orders', v: p.orders, t: p.orderHiewa, href: '/orders', sub: `${pc(p.orders, p.orderHiewa)} of Hiewa${p.orderToyota ? ` · ${pc(p.orders, p.orderToyota)} of Toyota ${p.orderToyota}` : ''}` },
+          { k: 'Sales (firm)', v: p.firm, t: p.salesHiewa, href: '/sales', sub: `${p.registered} registered + ${p.firm - p.registered} with a target reg date${p.noDate ? ` · ${p.noDate} no date` : ''}` },
+        ]
+        return (
+          <div className="tss-page">
+            <p className="rowlabel">Needs you today</p>
+            <div className="attn-strip">
+              {items.map(i => (
+                <Link key={i.label} href={i.href} className={`attn${i.n ? ' on' : ''}`}><b>{i.n}</b><span>{i.label}</span></Link>
+              ))}
+            </div>
+            <p className="rowlabel">Process this month · activities → leads → orders → sales</p>
+            <section className="lb-card model-card">
+              <header className="lb-head">
+                <div className="lb-tabs"><span className="on lb-tab-static">PROCESS</span></div>
+                <span className="lb-title">Lead first {p.leadFirstPct == null ? '—' : `${p.leadFirstPct}%`} of orders · lead details {p.completeness == null ? '—' : `${p.completeness}%`} complete</span>
+              </header>
+              <div className="proc-row">
+                {steps.map((st, i) => (
+                  <Link key={st.k} href={st.href} className={`proc-step${st.t != null && st.v < st.t ? ' behind' : ''}`}>
+                    {i ? <span className="proc-arrow" aria-hidden="true">→</span> : null}
+                    <span className="proc-k">{st.k}</span>
+                    <span className="proc-v">{st.v}{st.t != null ? <small> / {st.t}</small> : null}</span>
+                    <span className="proc-s">{st.sub}</span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          </div>
+        )
+      })() : null}
+
       {/* Order (owner's choice): ① KPI scorecard → ② By model → ③ Advisor commitments */}
       {/* ① KPI scorecard — management only */}
-      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} tss={tss} sales={kpi.sales} /> : null}
+      {kpi ? <KpiScorecard cards={kpi.cards} month={kpi.month} canEdit={role === 'owner' || role === 'manager'} tss={tss} sales={kpi.sales} firm={dash ? { firm: dash.process.firm, registered: dash.process.registered, noDate: dash.process.noDate } : null} /> : null}
 
       {/* ② Model breakdown — management only */}
       {models ? (
@@ -103,7 +160,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {unknownCodes.slice(0, 6).map(u => `${u.code} (${u.n})`).join(', ')}{unknownCodes.length > 6 ? '…' : ''}. Add {unknownCodes.length > 1 ? 'them' : 'it'} to the Models tab.
             </div>
           ) : null}
-          <ModelBoard rows={models} tss={tss?.byGroup ?? null} tssTarget={tss?.target ?? 15} monthTargets={modelTargets} supply={supply} monthLabel={new Date(Date.now() + 8 * 3600_000).toLocaleDateString('en-MY', { month: 'short', timeZone: 'UTC' })} />
+          <ModelBoard rows={models} tss={tss?.byGroup ?? null} tssTarget={tss?.target ?? 15} monthTargets={modelTargets} supply={supply} slowest={dash?.slowest ?? null} monthLabel={new Date(Date.now() + 8 * 3600_000).toLocaleDateString('en-MY', { month: 'short', timeZone: 'UTC' })} />
         </div>
       ) : null}
 
@@ -124,6 +181,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               tssPct: tss?.byAdvisor[r.short]?.pct ?? null,
               saSsi: ssiBySa?.[r.short]?.sa ?? null,
               nps: ssiBySa?.[r.short]?.nps ?? null,
+              process: dash?.bySa[r.short] ?? null,
             }))}
           />
         </div>
@@ -144,25 +202,24 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <p className="kpi-soon-t">Coming soon</p>
           <p className="kpi-foot">FFS stock &amp; cost</p>
         </div>
+        {comm ? (() => {
+          const c = comm.sas.reduce((n, x) => n + x.certainRm, 0), pss = comm.sas.reduce((n, x) => n + x.possibleRm, 0)
+          return (
+            <Link href="/commission" className="kpi-card kpi-link">
+              <p className="kpi-label">Commission (estimate)</p>
+              <div className="kpi-main"><span className="kpi-pct">RM {Math.round(c).toLocaleString('en-MY')}</span></div>
+              <p className="kpi-line">certain · + RM {Math.round(pss).toLocaleString('en-MY')} if all on the way register</p>
+              <p className="kpi-foot">{comm.configMissing ? 'Rates not filled in yet — Comm Rates' : 'Open Commission'}</p>
+            </Link>
+          )
+        })() : (
+          <div className="kpi-card kpi-soon"><p className="kpi-label">Commission (estimate)</p><p className="kpi-soon-t">—</p><p className="kpi-foot">Open Commission</p></div>
+        )}
         <div className="kpi-card kpi-soon">
           <p className="kpi-label">Spare</p>
           <p className="kpi-soon-t">Reserved</p>
           <p className="kpi-foot">To be decided</p>
         </div>
-        {canApprove ? (
-          <Link href="/approvals" className={`kpi-card kpi-link ${waiting > 0 ? 'behind' : 'ahead'}`}>
-            <p className="kpi-label">🙋 Needs your YES</p>
-            <div className="kpi-main"><span className="kpi-pct">{waiting}</span></div>
-            <p className="kpi-line">approval{waiting === 1 ? '' : 's'} waiting</p>
-            <p className="kpi-foot">Open Approvals</p>
-          </Link>
-        ) : (
-          <div className={`kpi-card ${waiting > 0 ? 'behind' : 'ahead'}`}>
-            <p className="kpi-label">🙋 Needs your YES</p>
-            <div className="kpi-main"><span className="kpi-pct">{waiting}</span></div>
-            <p className="kpi-line">approval{waiting === 1 ? '' : 's'} waiting</p>
-          </div>
-        )}
         <div className="kpi-card kpi-soon">
           <p className="kpi-label">Spare</p>
           <p className="kpi-soon-t">Reserved</p>

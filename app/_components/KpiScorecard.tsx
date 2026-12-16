@@ -17,7 +17,7 @@ const HREF: Record<string, string> = {
   ins_1st: '/insurance-renewal', ins_sub: '/insurance-renewal',
 }
 
-export default function KpiScorecard({ cards, month, canEdit, tss, sales }: { cards: KpiCard[]; month: number; canEdit: boolean; tss?: TssSummary | null; sales?: SalesSummary | null }) {
+export default function KpiScorecard({ cards, month, canEdit, tss, sales, firm }: { cards: KpiCard[]; month: number; canEdit: boolean; tss?: TssSummary | null; sales?: SalesSummary | null; firm?: { firm: number; registered: number; noDate: number } | null }) {
   const ORDER = ['ytd_oap', 'oap_sales', 'mtd_sales', 'tss', 'outlet_ssi', 'sa_ssi', 'outlet_nps', 'ins_1st', 'ins_sub']
   const pctOf = (a: number, b: number | null) => (b ? Math.round((a / b) * 1000) / 10 : null)
   const extra: Record<string, KpiCard> = {}
@@ -89,7 +89,11 @@ export default function KpiScorecard({ cards, month, canEdit, tss, sales }: { ca
               ) : (
                 <p className="kpi-foot">No {MONTHS[month - 1]} target in the Targets &amp; Commitments sheet</p>
               )}
-              <p className="kpi-foot">Orders in hand: <b>{n(sales.openOrders)}</b> bookings · <b>{n(sales.matchedOrders)}</b> with a car matched</p>
+              {firm ? (
+                <p className="kpi-foot">Firm forecast: <b>{n(firm.firm)}</b> ({n(firm.registered)} registered + {n(firm.firm - firm.registered)} with a target reg date){firm.noDate ? <> · <span className="neg">{n(firm.noDate)} car{firm.noDate === 1 ? '' : 's'} no target reg date</span></> : null}</p>
+              ) : (
+                <p className="kpi-foot">Orders in hand: <b>{n(sales.openOrders)}</b> bookings · <b>{n(sales.matchedOrders)}</b> with a car matched</p>
+              )}
             </>
           ) : null}
         </>

@@ -24,6 +24,7 @@ export type CommitEntry = {
   tssPct: number | null
   saSsi: number | null
   nps: number | null
+  process?: { leads: number; leadTarget: number | null; overdue: number; leadFirstPct: number | null; completeness: number | null; sos: number; noDate: number } | null
 }
 
 const MEDAL = ['🥇', '🥈', '🥉']
@@ -45,9 +46,9 @@ export default function CommitBoard({
   canViewAs: boolean
   targets: { tss: number; ssi: number; nps: number }
 }) {
-  const [tab, setTab] = useState<'mtd' | 'ytd'>('mtd')
+  const [tab, setTab] = useState<'mtd' | 'ytd' | 'process'>('mtd')
   // MTD: % of this month's commitment. YTD: productivity (cars/month) as % of the advisor's target.
-  const pctOf = (e: CommitEntry) => (tab === 'mtd' ? (e.mtd.commit ? Math.round((e.mtd.sales / e.mtd.commit) * 1000) / 10 : null) : e.productivityPct)
+  const pctOf = (e: CommitEntry) => (tab === 'mtd' ? (e.mtd.commit ? Math.round((e.mtd.sales / e.mtd.commit) * 1000) / 10 : null) : tab === 'ytd' ? e.productivityPct : e.process?.leadFirstPct ?? null)
   const ranked = [...entries].sort((a, b) => {
     const pa = pctOf(a), pb = pctOf(b)
     if (pa == null || pb == null) return pa == null && pb == null ? (tab === 'mtd' ? b.mtd.sales - a.mtd.sales : b.ytd.sales - a.ytd.sales) : pa == null ? 1 : -1
@@ -62,19 +63,28 @@ export default function CommitBoard({
     const p = pctOf(e)
     const rank = p == null ? null : ranked.findIndex(x => pctOf(x) === p) + 1
     const cls = ['lb-row']
-    if (rank != null && rank <= 3) cls.push(`lb-top${rank}`)
+    const medals = tab !== 'process' // the Process tab ranks worst-first discipline gaps — no medals
+    if (medals && rank != null && rank <= 3) cls.push(`lb-top${rank}`)
     else if (i % 2 === 0) cls.push('lb-band')
     if (weakest === e) cls.push('lb-weak')
     const behindPace = e.mtd.expected != null && e.mtd.sales < e.mtd.expected
     const red = (bad: boolean) => (bad ? 'neg' : '')
     return (
       <div className={cls.join(' ')}>
-        <span className="lb-rank">{rank == null ? '·' : rank <= 3 ? MEDAL[rank - 1] : `#${rank}`}</span>
+        <span className="lb-rank">{rank == null ? '·' : medals && rank <= 3 ? MEDAL[rank - 1] : `#${rank}`}</span>
         <span className="lb-av" style={{ background: tone(e.short) }}>{initials(e)}</span>
         <span className="lb-name">
           {canViewAs ? <Link href={`/?as=${encodeURIComponent(e.short)}`} className="mb-link">{e.short}</Link> : e.short}
           {e.toyotaId ? <span className="lb-id">SA #{e.toyotaId}</span> : null}
-          {tab === 'mtd' ? (
+          {tab === 'process' ? (
+            <span className="mb-line">
+              <b>Leads</b> <span className={red(e.process != null && e.process.leadTarget != null && e.process.leads < e.process.leadTarget)}>{e.process?.leads ?? 0}{e.process?.leadTarget != null ? ` / ${e.process.leadTarget}` : ''}</span>
+              {' '}· <span className={red((e.process?.overdue ?? 0) > 0)}>{e.process?.overdue ?? 0} overdue follow-ups</span>
+              {' '}· lead first <span className={red(e.process?.leadFirstPct != null && e.process.leadFirstPct < 100)}>{e.process?.leadFirstPct == null ? '—' : `${e.process.leadFirstPct}%`}</span>
+              {' '}· details <span className={red(e.process?.completeness != null && e.process.completeness < 80)}>{e.process?.completeness == null ? '—' : `${e.process.completeness}%`}</span>
+              {' '}· {e.process?.sos ?? 0} SOS · <span className={red((e.process?.noDate ?? 0) > 0)}>{e.process?.noDate ?? 0} cars no target reg date</span>
+            </span>
+          ) : tab === 'mtd' ? (
             <>
               <span className="mb-line">
                 <b>Sales</b> {e.mtd.sales} / {e.mtd.commit ?? '—'}
@@ -110,13 +120,13 @@ export default function CommitBoard({
     <section className="lb-card model-board commit-board">
       <header className="lb-head">
         <div className="lb-tabs" role="tablist">
-          {(['mtd', 'ytd'] as const).map(k => (
+          {(['mtd', 'ytd', 'process'] as const).map(k => (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {k.toUpperCase()}
             </button>
           ))}
         </div>
-        <span className="lb-title">{tab === 'mtd' ? `Sales vs commitment · ${monthLabel}` : 'Productivity vs target · year to date'}</span>
+        <span className="lb-title">{tab === 'mtd' ? `Sales vs commitment · ${monthLabel}` : tab === 'ytd' ? 'Productivity vs target · year to date' : `Process · lead first, follow-ups, details · ${monthLabel}`}</span>
       </header>
       {tab === 'mtd' && missing > 0 ? (
         <p className="commit-missing">
@@ -131,7 +141,7 @@ export default function CommitBoard({
               return (
                 <div key={e.short}>
                   {i === lineAt ? (
-                    <div className="lb-bench" role="separator"><span>{tab === 'mtd' ? '100% of commitment' : '100% of productivity target'} — below this line is behind</span></div>
+                    <div className="lb-bench" role="separator"><span>{tab === 'mtd' ? '100% of commitment' : tab === 'ytd' ? '100% of productivity target' : '100% lead first'} — below this line is behind</span></div>
                   ) : null}
                   <Row e={e} i={i} />
                 </div>
