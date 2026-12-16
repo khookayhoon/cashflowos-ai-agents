@@ -708,3 +708,11 @@ a.sapc-col.on .sapc-bar { outline: 2px solid var(--t-red); }
 .neg { color: var(--t-red); }
 .order-tbl.order-compact td { word-break: normal; overflow-wrap: normal; }
 .order-tbl.order-compact td[data-label="Car"] .cap { white-space: nowrap; }
+
+/* Orders boxes: same rows in every box — title (1 line) · big number (1 line, % smaller beside it) · details. */
+.order-kpis .tk { display: flex; flex-direction: column; }
+.order-kpis .tk-l { min-height: 2.5em; } /* every title takes 2 lines' room, so numbers line up even when one wraps */
+.order-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .order-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.order-kpis .tk-v { white-space: nowrap; font-size: clamp(26px, 2.4vw, 36px); }
+.order-kpis .tk-v small { font-size: 0.55em; font-weight: 700; }

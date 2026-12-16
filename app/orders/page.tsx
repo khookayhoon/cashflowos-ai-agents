@@ -371,7 +371,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
             for (const o of outstanding) outBy.set(o.group, (outBy.get(o.group) ?? 0) + 1)
             const top3 = [...outBy].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
             return (
-              <div className="tss-kpis">
+              <div className="tss-kpis order-kpis">
                 <div className={`tk${toyotaPace != null && booked < toyotaPace ? ' tk-below' : ''}`}>
                   <p className="tk-l">MTD Order vs Toyota Target</p>
                   <p className="tk-v">{booked} / {toyota ?? '—'}{toyota ? <small> · {pctOf(booked, toyota)}%</small> : null}</p>
@@ -397,7 +397,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                 <Link href={qs({ f: 'aged' })} className={`tk tk-link${aged > 0 ? ' tk-below' : ''}`}>
                   <p className="tk-l">Aged &gt; {AGED} days</p>
                   <p className="tk-v">{aged}</p>
-                  <p className="tk-s">open bookings waiting more than 3 months</p>
+                  <p className="tk-s">open orders waiting more than 3 months</p>
                 </Link>
               </div>
             )
