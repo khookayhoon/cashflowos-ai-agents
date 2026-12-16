@@ -22,7 +22,7 @@ export type Category = (typeof CATEGORIES)[number]
 
 // The lead funnel stages, in order. A lead's `status` moves down this ladder.
 // ('new' and 'contacted' are both "top of funnel" and count together as Leads.)
-export const LEAD_STAGES = ['new', 'contacted', 'appointment', 'closed', 'nurture'] as const
+export const LEAD_STAGES = ['new', 'contacted', 'test_drive', 'order', 'nurture', 'lost', 'appointment', 'closed'] as const
 
 // Every tab calls this, then filters in its own way.
 export async function getRecords(): Promise<Rec[]> {
@@ -106,8 +106,8 @@ export function getFunnel(rows: Rec[]): Funnel {
     .filter(r => r.category === 'content')
     .reduce((sum, r) => sum + Number(r.meta?.views || 0), 0)
   const leads = countStatus('new', 'contacted')
-  const appointments = countStatus('appointment')
-  const closed = countStatus('closed')
+  const appointments = countStatus('appointment', 'test_drive')
+  const closed = countStatus('closed', 'order')
   const nurture = countStatus('nurture')
 
   const stages = [views, leads, appointments, closed, nurture]

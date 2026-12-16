@@ -62,10 +62,9 @@ export const leadActivityId = (r: Rec): number | null => {
   return Number.isInteger(v) && v > 0 ? v : null
 }
 
-// Lead stages (lib/records LEAD_STAGES): new → contacted → appointment → closed (won) / nurture.
-//   test drive / appointment = reached 'appointment' or 'closed';  order = 'closed'.
-export const isTestDrive = (r: Rec) => ['appointment', 'closed'].includes(String(r.status || '').toLowerCase()) || r.meta?.test_drive === true
-export const isOrderLead = (r: Rec) => String(r.status || '').toLowerCase() === 'closed'
+// Test drive = lead reached 'test_drive' (or the old 'appointment') or further; order = 'order' (old 'closed').
+export const isTestDrive = (r: Rec) => ['appointment', 'closed', 'test_drive', 'order'].includes(String(r.status || '').toLowerCase()) || r.meta?.test_drive === true
+export const isOrderLead = (r: Rec) => ['closed', 'order'].includes(String(r.status || '').toLowerCase())
 
 // Targets worked back from the sales target (agreed 16 Dec 2026):
 //   leads needed = order target ÷ lead-to-order rate (starts at 20%; the app's real rate once
@@ -86,4 +85,19 @@ export function activityChoices(records: Rec[]): { id: number; label: string }[]
     .filter(a => a.status !== 'cancelled' && !!a.date && (a.end ?? a.date) >= from && a.date <= to)
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
     .map(a => ({ id: a.id, label: `${a.date!.slice(8, 10)}/${a.date!.slice(5, 7)} · ${a.name}` }))
+}
+
+/** Lead plan for a month (shared by Activities and Leads):
+ *  rate = real lead → order rate over the last 2 full months when they have ≥ 30 leads, else 20%;
+ *  leadsNeeded = order target ÷ rate; perSa = leadsNeeded ÷ active SAs. */
+export function leadPlan(records: Rec[], orderTarget: number | null, saCount: number, thisMonth: string) {
+  const back = (n: number) => { const [y, m] = thisMonth.split('-').map(Number); return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7) }
+  const prev2 = [back(2), back(1)]
+  const monthOf = (r: Rec) => new Date(new Date(r.created_at).getTime() + 8 * 3600_000).toISOString().slice(0, 7)
+  const recent = records.filter(r => r.category === 'lead' && prev2.includes(monthOf(r)))
+  const realRate = recent.length >= 30 ? recent.filter(isOrderLead).length / recent.length : null
+  const rate = realRate ?? START_LEAD_RATE
+  const leadsNeeded = orderTarget != null && rate > 0 ? Math.round(orderTarget / rate) : null
+  const perSa = leadsNeeded != null && saCount ? Math.round(leadsNeeded / saCount) : null
+  return { prev2, recent: recent.length, recentOrders: recent.filter(isOrderLead).length, realRate, rate, leadsNeeded, perSa }
 }

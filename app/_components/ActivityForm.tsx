@@ -2,7 +2,7 @@
 
 // Activities tab › add / edit an activity. Owner / Manager / Executive pick the SA in charge;
 // an Advisor's activity is always their own.
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { saveActivity, type ActivityResult } from '@/app/activities/actions'
 
@@ -41,7 +41,7 @@ export default function ActivityForm({ types, models, advisors, edit, startOpen 
           ? <Link href="/activities" className="abox-x" aria-label="Close" style={{ position: 'static' }}>×</Link>
           : <button type="button" className="abox-x" aria-label="Close" onClick={() => setOpen(false)} style={{ position: 'static' }}>×</button>}
       </header>
-      <form ref={formRef} action={action} className="abox-b lead-grid" key={v?.id ?? 'new'}>
+      <form ref={formRef} onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)) }} className="abox-b lead-grid" key={v?.id ?? 'new'}>
         {v ? <input type="hidden" name="id" value={v.id} /> : null}
         <label className="wide">Activity name *<input name="name" required maxLength={100} defaultValue={v?.name ?? ''} placeholder="e.g. Year-end roadshow — Mydin Melaka" autoComplete="off" /></label>
         <label>Type *

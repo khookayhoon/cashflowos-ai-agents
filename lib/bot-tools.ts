@@ -59,7 +59,7 @@ export const BOT_TOOLS = [
       properties: {
         stage: {
           type: 'string',
-          enum: ['new', 'contacted', 'appointment', 'closed', 'nurture', 'open'],
+          enum: ['new', 'contacted', 'test_drive', 'order', 'nurture', 'lost', 'appointment', 'closed', 'open'],
           description: 'Optional. "open" = still in play (new/contacted/appointment). Omit for all.',
         },
       },
@@ -171,7 +171,7 @@ export const BOT_TOOLS = [
 const sum = (rows: Rec[]) => rows.reduce((s, r) => s + Number(r.amount || 0), 0)
 const PAID = new Set(['paid', 'done', 'closed', 'reversed'])
 // A lead that has left the open pipeline (won or dropped) — excluded from pipeline value.
-const CLOSED_LOST = new Set(['closed', 'nurture', 'lost', 'reversed'])
+const CLOSED_LOST = new Set(['closed', 'order', 'nurture', 'lost', 'reversed'])
 // Whole days a due date is past today (>=0).
 const daysLate = (due: string, today: string) =>
   Math.max(0, Math.floor((Date.parse(today) - Date.parse(due)) / 86_400_000))
@@ -269,7 +269,7 @@ export async function runBotTool(name: string, input: any, rows: Rec[]): Promise
       const leads = rows.filter(r => r.category === 'lead')
       const pick =
         stage === 'open'
-          ? leads.filter(r => ['new', 'contacted', 'appointment'].includes((r.status || '').toLowerCase()))
+          ? leads.filter(r => ['new', 'contacted', 'appointment', 'test_drive'].includes((r.status || '').toLowerCase()))
           : stage
             ? leads.filter(r => (r.status || '').toLowerCase() === stage)
             : leads

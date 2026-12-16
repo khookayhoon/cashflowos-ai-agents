@@ -63,7 +63,7 @@ export const BOT_ACTION_TOOLS = [
         value: { type: 'number', description: 'Optional deal value in RM.' },
         stage: {
           type: 'string',
-          enum: ['new', 'contacted', 'appointment', 'closed', 'nurture'],
+          enum: ['new', 'contacted', 'test_drive', 'order', 'nurture', 'lost', 'appointment', 'closed'],
           description: 'Optional starting stage. Default new.',
         },
         source: { type: 'string', description: 'Optional where it came from (ig, referral, ad).' },
@@ -111,7 +111,7 @@ export const BOT_ACTION_TOOLS = [
         lead: { type: 'string', description: 'Lead / customer name to match.' },
         stage: {
           type: 'string',
-          enum: ['new', 'contacted', 'appointment', 'closed', 'nurture'],
+          enum: ['new', 'contacted', 'test_drive', 'order', 'nurture', 'lost', 'appointment', 'closed'],
           description: 'The stage to move them to.',
         },
       },
@@ -258,7 +258,7 @@ export async function runBotAction(name: string, input: any, ctx: BotActionCtx):
     // ---- 🟡 update_lead_status — resolve, then ask first. ----
     if (name === 'update_lead_status') {
       const stage = String(input?.stage || '').toLowerCase()
-      const valid = ['new', 'contacted', 'appointment', 'closed', 'nurture']
+      const valid = ['new', 'contacted', 'test_drive', 'order', 'nurture', 'lost', 'appointment', 'closed']
       if (!valid.includes(stage)) return JSON.stringify({ status: 'error', message: `Stage must be one of ${valid.join(', ')}.` })
       const matches = matchRows(rows, 'lead', String(input?.lead || ''))
       if (matches.length === 0) return JSON.stringify({ status: 'not_found', message: `No lead matching "${input?.lead}".` })

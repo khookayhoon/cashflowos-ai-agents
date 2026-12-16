@@ -2,8 +2,11 @@
 
 // "Add a lead" form — on the advisor Dashboard and the Leads tab. Advisors' leads
 // are tagged to them automatically; Owner / Manager / Executive pick the advisor.
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
 import { addLead, type LeadResult } from '@/app/leads/actions'
+
+// Same list as lib/leads MODEL_CHOICES (the Stock / Sales model groups).
+const MODELS = ['Vios', 'Yaris', 'Yaris Cross', 'Cross', 'Veloz', 'Hilux', 'Others']
 
 export default function AddLeadForm({ sources, advisors, activities = [], startOpen = false }: {
   sources: readonly string[]
@@ -31,7 +34,7 @@ export default function AddLeadForm({ sources, advisors, activities = [], startO
         <h2>Add a lead</h2>
         <button type="button" className="abox-x" aria-label="Close" onClick={() => setOpen(false)} style={{ position: 'static' }}>×</button>
       </header>
-      <form ref={formRef} action={action} className="abox-b lead-grid">
+      <form ref={formRef} onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)) }} className="abox-b lead-grid">
         {advisors ? (
           <label>Advisor *
             <select name="advisor" required defaultValue="">
@@ -42,7 +45,12 @@ export default function AddLeadForm({ sources, advisors, activities = [], startO
         ) : null}
         <label>Customer name *<input name="name" required maxLength={80} autoComplete="off" /></label>
         <label>Phone *<input name="phone" required inputMode="tel" maxLength={30} placeholder="012-345 6789" autoComplete="off" /></label>
-        <label>Model interested<input name="model" maxLength={40} placeholder="e.g. Yaris, Vios, Hilux" /></label>
+        <label>Model interested
+          <select name="model" defaultValue="">
+            <option value="">— Not sure yet</option>
+            {MODELS.map(mo => <option key={mo} value={mo}>{mo}</option>)}
+          </select>
+        </label>
         <label>Source
           <select name="source" defaultValue="">
             <option value="">—</option>
@@ -60,6 +68,9 @@ export default function AddLeadForm({ sources, advisors, activities = [], startO
         <label>Next step<input name="next" maxLength={120} placeholder="e.g. Test drive, send quotation" /></label>
         <label>Follow up by<input name="follow_up" type="date" /></label>
         <label className="wide">Notes<textarea name="notes" maxLength={500} rows={2} /></label>
+        {state?.duplicate ? (
+          <label className="wide chk-row"><input type="checkbox" name="force" value="1" /> Add anyway — it’s a different person</label>
+        ) : null}
         <div className="wide lead-actions">
           <button type="submit" className="btn" disabled={pending}>{pending ? 'Saving…' : 'Save lead'}</button>
           {state ? <span className={state.ok ? 'pct-ok' : 'pct-behind'}>{state.message}</span> : null}

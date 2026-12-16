@@ -770,3 +770,17 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .comm-in input[inputmode] { width: 110px; padding: 5px 7px; border: 1px solid var(--t-light-grey); border-radius: 6px; font: inherit; font-size: 13px; }
 .comm-in label.chk { flex-direction: row; align-items: center; gap: 4px; font-size: 12.5px; color: var(--ink); }
 .comm-in-ro { font-size: 12.5px; color: var(--t-dark-grey); }
+
+/* Leads tab */
+.lead-tbl td { white-space: normal; vertical-align: top; }
+.lead-upd { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 10px; min-width: 320px; }
+.lead-upd label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--t-dark-grey); }
+.lead-upd .wide { grid-column: 1 / -1; }
+.lead-upd input, .lead-upd select { font: inherit; font-size: 13px; padding: 5px 7px; border: 1px solid var(--t-light-grey); border-radius: 6px; background: #fff; }
+.lead-upd-btns { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lead-grid .chk-row { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; color: var(--t-red); }
+.pill.heat-hot { background: var(--t-red); color: #fff; margin-left: 6px; }
+.pill.heat-warm { background: #ffe3a3; color: #6b4b00; margin-left: 6px; }
+.pill.heat-cold { background: var(--t-light-grey); color: var(--t-dark-grey); margin-left: 6px; }
+.lead-btns { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.lead-deal { min-width: 420px; }

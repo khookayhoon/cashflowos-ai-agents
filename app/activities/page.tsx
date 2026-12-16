@@ -16,7 +16,7 @@ import { getVariantClearance } from '@/lib/dealer/stock-variants'
 import { createdMonthMY } from '@/lib/leads'
 import { dmy } from '@/lib/fmt-date'
 import {
-  ACTIVITY_TYPES, OUTLET_ACTIVITY_RULE, START_LEAD_RATE, isOrderLead, isTestDrive, leadActivityId, toActivity, typeLabel, type Activity,
+  ACTIVITY_TYPES, OUTLET_ACTIVITY_RULE, leadPlan, isOrderLead, isTestDrive, leadActivityId, toActivity, typeLabel, type Activity,
 } from '@/lib/activities'
 import ActivityForm from '@/app/_components/ActivityForm'
 import { deleteActivity, setActivityStatus } from './actions'
@@ -71,14 +71,9 @@ export default async function Activities({ searchParams }: { searchParams: Promi
   // ── Targets worked back from the sales target ──
   const salesT = outlet?.sales != null ? Number(outlet.sales) : null
   const orderT = outlet?.orders != null ? Number(outlet.orders) : null
-  // Real lead-to-order rate once the last 2 full months have ≥ 30 leads; else the 20% starting guess.
-  const prev2 = [addMonths(thisMonth, -2), addMonths(thisMonth, -1)]
-  const recentLeads = leads.filter(l => prev2.includes(createdMonthMY(l)))
-  const realRate = recentLeads.length >= 30 ? recentLeads.filter(isOrderLead).length / recentLeads.length : null
-  const rate = realRate ?? START_LEAD_RATE
-  const leadsNeeded = orderT != null && rate > 0 ? Math.round(orderT / rate) : null
   const sas = adv.list.filter(a => a.active && /advisor/i.test(a.role ?? '') && a.short_name.toUpperCase() !== 'OFFICE')
-  const perSa = leadsNeeded != null && sas.length ? Math.round(leadsNeeded / sas.length) : null
+  const plan = leadPlan(records, orderT, sas.length, thisMonth)
+  const { prev2, realRate, rate, leadsNeeded, perSa } = plan
   const leadsThisMonth = leads.filter(l => createdMonthMY(l) === ym).length
   const countType = (t: string) => live.filter(a => a.type === t).length
   const saSessions = live.filter(a => (a.type === 'canvassing' || a.type === 'database') && a.sa).length
@@ -160,7 +155,7 @@ export default async function Activities({ searchParams }: { searchParams: Promi
               <tbody>
                 <tr><td><b>Sales</b></td><td><b>{salesT ?? '—'}</b></td><td className="muted">Sales tab</td><td className="cap">Hiewa Sales — Targets &amp; Commitments › Outlet</td></tr>
                 <tr><td><b>Orders needed</b></td><td><b>{orderT ?? '—'}</b></td><td className="muted">Orders tab</td><td className="cap">Hiewa Order — Targets &amp; Commitments › Outlet</td></tr>
-                <tr><td><b>Lead → order rate</b></td><td><b>{Math.round(rate * 1000) / 10}%</b></td><td className="muted">—</td><td className="cap">{realRate == null ? `Starting guess (20%) — replaced by your real rate once ${MON[(Number(prev2[0].slice(5, 7)) + 11) % 12]}–${MON[(Number(prev2[1].slice(5, 7)) + 11) % 12]} have 30+ leads (${recentLeads.length} so far)` : `Your real rate: ${recentLeads.filter(isOrderLead).length} orders from ${recentLeads.length} leads in the last 2 months`}</td></tr>
+                <tr><td><b>Lead → order rate</b></td><td><b>{Math.round(rate * 1000) / 10}%</b></td><td className="muted">—</td><td className="cap">{realRate == null ? `Starting guess (20%) — replaced by your real rate once ${MON[(Number(prev2[0].slice(5, 7)) + 11) % 12]}–${MON[(Number(prev2[1].slice(5, 7)) + 11) % 12]} have 30+ leads (${plan.recent} so far)` : `Your real rate: ${plan.recentOrders} orders from ${plan.recent} leads in the last 2 months`}</td></tr>
                 <tr><td><b>Leads needed</b></td><td><b>{leadsNeeded ?? '—'}</b></td><td className={leadsNeeded != null && leadsThisMonth < leadsNeeded ? 'neg' : ''}>{leadsThisMonth}</td><td className="cap">Orders needed ÷ lead → order rate</td></tr>
                 <tr><td><b>Leads per SA</b></td><td><b>{perSa ?? '—'}</b></td><td className="muted">see SA board</td><td className="cap">Leads needed ÷ {sas.length} active SAs (about {perSa != null ? Math.round(perSa / weeks) : '—'} a week each)</td></tr>
                 {ruleRows.map(r => (
