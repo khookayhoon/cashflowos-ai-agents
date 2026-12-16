@@ -805,3 +805,5 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .tg-link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 24px 0 8px; padding: 10px 14px; border: 1px dashed var(--t-grey); border-radius: 10px; font-size: 13px; }
 .tg-link input { width: 140px; padding: 5px 8px; border: 1px solid var(--t-light-grey); border-radius: 6px; font: inherit; }
 .sos-notice ul { margin: 6px 0; padding-left: 18px; }
+.req-tbl td { white-space: normal; vertical-align: top; }
+.req-act, .req-cands { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

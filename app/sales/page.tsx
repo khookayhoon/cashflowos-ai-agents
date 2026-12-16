@@ -26,6 +26,9 @@ import SalesSituation from '@/app/_components/SalesSituation'
 import SaleBoard, { type SaleBoardEntry } from '@/app/_components/SaleBoard'
 import { saCommitments } from '@/lib/sa'
 import { supabase } from '@/lib/supabase'
+import { getOrders } from '@/lib/dealer/data'
+import { getStockList } from '@/lib/dealer/stock-list'
+import OrderInputCell from '@/app/_components/OrderInputCell'
 
 export const dynamic = 'force-dynamic'
 
@@ -182,6 +185,44 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
           <Stat label="Awaiting bank disbursement" value={awaiting} yes={awaiting > 0} />
         </div>
       )}
+
+      {user.role === 'advisor' ? await (async () => {
+        // Cars tagged to this SA's bookings (KKH OS tag, Toyota's export or STM match) — the SA keys in
+        // the target registration date so management can plan the month (owner, 16 Dec 2026).
+        const [orders, stock] = await Promise.all([getOrders(user), getStockList(user).catch(() => null)])
+        const carBy = new Map<string, { chassis: string | null; seq: string | null; type: string }>()
+        for (const c of [...(stock?.cars ?? []), ...(stock?.nextCars ?? [])]) if (c.rco) carBy.set(c.rco, { chassis: c.chassis, seq: c.seq, type: c.type })
+        const tagged = orders
+          .map(o => ({ o, car: carBy.get(o.rco_no.trim().toUpperCase()) ?? (o.matched_chassis ? { chassis: o.matched_chassis, seq: o.fdp_seq, type: 'STOCK' } : null) }))
+          .filter(x => x.car)
+        const missing = tagged.filter(x => !x.o.input.tgt_reg_date).length
+        return (
+          <div className="tss-page">
+            <p className="rowlabel">🚗 Cars tagged to you · key in the target registration date{missing ? ` — ${missing} still to fill in` : ''}</p>
+            <section className="lb-card model-card">
+              <header className="lb-head">
+                <div className="lb-tabs"><span className="on lb-tab-static">TAGGED</span></div>
+                <span className="lb-title">{tagged.length} car{tagged.length === 1 ? '' : 's'} with your customers’ names on them</span>
+              </header>
+              {tagged.length === 0 ? <p className="lb-note">No cars tagged to your bookings yet. Attach the LoU / cash proof on Orders and press “Request stock”.</p> : (
+                <table className="tbl age-grid">
+                  <thead><tr><th>Customer</th><th>Car</th><th>Where</th><th>Target registration date</th></tr></thead>
+                  <tbody>
+                    {tagged.map(({ o, car }) => (
+                      <tr key={o.rco_no}>
+                        <td><b>{o.customer_name ?? '—'}</b><span className="dt-sub">{o.rco_no}</span></td>
+                        <td>{o.model_code ?? '—'}<span className="dt-sub">{car!.chassis ?? `Seq ${car!.seq ?? '?'}`} · colour {o.ext_colour ?? '—'}</span></td>
+                        <td>{car!.type === 'STOCK' ? 'Ready stock' : car!.type === 'IN_TRANSIT' ? 'In transit' : 'Allocation (on the way)'}</td>
+                        <td className={o.input.tgt_reg_date ? '' : 'neg'}><OrderInputCell rcoNo={o.rco_no} field="tgt_reg_date" value={o.input.tgt_reg_date} editable /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </div>
+        )
+      })() : null}
 
       {situation ? <SalesSituation s={situation} shortName={n => (n ? adv.short(n) : '—')} /> : null}
 

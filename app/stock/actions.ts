@@ -6,7 +6,8 @@
 import { revalidatePath } from 'next/cache'
 import { requireUser, logActivity } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
-import { getStockList, matches, type TagKind } from '@/lib/dealer/stock-list'
+import { getStockList, matches, cleanColour, type TagKind } from '@/lib/dealer/stock-list'
+import { advisorOwns } from '@/lib/dealer/data'
 import { PLAN_TYPES } from '@/lib/plan-types'
 
 export type TagResult = { ok: boolean; message: string }
@@ -38,8 +39,11 @@ export async function tagCar(input: { carKey: string; kind: TagKind; rcoNo?: str
   const { error } = await supabase.from('stock_tags').insert(row)
   if (error) return { ok: false, message: error.code === '23505' ? 'That booking or car was just tagged by someone else — refresh.' : `Could not save: ${error.message}` }
   await logActivity(user, 'stock_tag', { car: car.car_key, chassis: car.chassis, kind, rco: row.rco_no ?? null, outlet: row.outlet ?? null })
+  // A stock request for this booking is now done.
+  if (kind === 'order' && row.rco_no) await supabase.from('records').update({ status: 'done' }).eq('sync_key', `stock_req:${row.rco_no}`)
   revalidatePath('/stock')
   revalidatePath('/sales')
+  revalidatePath('/orders')
   return { ok: true, message: kind === 'order' ? `Tagged ${row.rco_no}.` : `Marked ${kind === 'swap_out' ? 'swap out' : 'D2D out'} → ${row.outlet}.` }
 }
 
@@ -96,4 +100,46 @@ export async function untagCar(carKey: string): Promise<TagResult> {
   revalidatePath('/stock')
   revalidatePath('/sales')
   return { ok: true, message: 'Tag removed.' }
+}
+
+// ── Stock requests (owner, 16 Dec 2026) ──────────────────────────────────────────────────
+// SA attaches the LoU / cash proof on the order, then presses Request. The Owner / Manager sees it on
+// the Stock tab: tag a matching free car, or send the renamed file to the Hiewa WhatsApp group and
+// mark "requested from Hiewa". Stored in records (category 'stock_req', sync_key 'stock_req:<RCO>').
+export async function requestStock(rcoNo: string): Promise<TagResult> {
+  const user = await requireUser(['owner', 'manager', 'advisor'])
+  const rco = clean(rcoNo, 20).toUpperCase()
+  const { data: order } = await supabase.from('dealer_orders').select('rco_no,advisor_name,customer_name,model_code,ext_colour,opt_accy,matched_chassis').eq('rco_no', rco).eq('active', true).maybeSingle()
+  if (!order) return { ok: false, message: 'That booking is no longer open — refresh the page.' }
+  if (user.role === 'advisor' && !(await advisorOwns(user, { rco_no: rco }))) return { ok: false, message: 'You can only request stock for your own bookings.' }
+  if (order.matched_chassis) return { ok: false, message: `This booking already has a car (${order.matched_chassis}).` }
+  const { data: lou } = await supabase.from('order_lou').select('id,finance,file_name').eq('rco_no', rco).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (!lou) return { ok: false, message: 'Attach the LoU (loan) or RCO page 1 (cash) first, then press Request.' }
+  const { data: existing } = await supabase.from('records').select('id,status').eq('sync_key', `stock_req:${rco}`).maybeSingle()
+  if (existing && existing.status !== 'cancelled') return { ok: false, message: 'Stock was already requested for this booking.' }
+  const { error } = await supabase.from('records').upsert({
+    sync_key: `stock_req:${rco}`, category: 'stock_req', title: String(order.customer_name ?? rco), status: 'requested', amount: 0,
+    meta: {
+      rco_no: rco, advisor_name: order.advisor_name, customer: order.customer_name, model_code: order.model_code, colour: cleanColour(order.ext_colour), accy: order.opt_accy ? String(order.opt_accy).toUpperCase() : null,
+      lou_id: lou.id, finance: lou.finance, file_name: lou.file_name, requested_at: new Date().toISOString(), requested_by: user.name ?? user.email,
+    },
+  }, { onConflict: 'sync_key' })
+  if (error) return { ok: false, message: 'Could not save: ' + error.message }
+  await logActivity(user, 'stock_requested', { rco })
+  revalidatePath('/orders')
+  revalidatePath('/stock')
+  return { ok: true, message: 'Stock requested — management will tag a car or request it from Hiewa.' }
+}
+
+export async function markHiewaRequested(rcoNo: string): Promise<TagResult> {
+  const user = await requireUser(['owner', 'manager'])
+  const rco = clean(rcoNo, 20).toUpperCase()
+  const { data: r } = await supabase.from('records').select('id,meta').eq('sync_key', `stock_req:${rco}`).maybeSingle()
+  if (!r) return { ok: false, message: 'Request not found.' }
+  const { error } = await supabase.from('records').update({ status: 'hiewa', meta: { ...r.meta, hiewa_at: new Date().toISOString(), hiewa_by: user.name ?? user.email } }).eq('id', r.id)
+  if (error) return { ok: false, message: 'Could not save: ' + error.message }
+  await logActivity(user, 'stock_requested_hiewa', { rco })
+  revalidatePath('/stock')
+  revalidatePath('/orders')
+  return { ok: true, message: 'Marked as requested from Hiewa.' }
 }

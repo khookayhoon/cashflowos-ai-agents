@@ -126,6 +126,11 @@ export default async function Commission({ searchParams }: { searchParams: Promi
                     <tr key={c.key} className={c.status === 'possible' ? 'comm-possible' : ''}>
                       <td>
                         <span className={`pill ${c.status === 'registered' ? 'paid' : 'pending'}`}>{c.status === 'registered' ? `Registered ${dmy(c.date)}` : 'On the way'}</span>
+                        {c.status === 'possible' ? (
+                          <span className={`dt-sub${!c.tgt_reg || c.tgt_reg.slice(0, 7) !== data.month ? ' neg' : ' pct-ok'}`}>
+                            {c.tgt_reg ? `Target reg ${dmy(c.tgt_reg)}${c.tgt_reg.slice(0, 7) !== data.month ? ' — not this month' : ''}` : 'No target reg date — key it in on Sales'}
+                          </span>
+                        ) : null}
                         <b className="comm-car">{c.group}</b><span className="dt-sub">{c.model_code ?? '—'} · {c.customer ?? '—'}</span>
                         <span className="dt-sub">{c.rco_no ?? ''}{c.chassis ? ` · ${c.chassis}` : ''}</span>
                       </td>

@@ -17,6 +17,8 @@ import StockRolloverButton from '@/app/_components/StockRolloverButton'
 import { dmy } from '@/lib/fmt-date'
 import { groupOf, isModelGroup, MODEL_GROUPS, type ModelGroup } from '@/lib/model-defs'
 import { getModelGroupMap } from '@/lib/models'
+import { supabase } from '@/lib/supabase'
+import StockRequestActions from '@/app/_components/StockRequestActions'
 import { type VariantRow, getVariantClearance, isOutCar, isFfsCar, daysInStock as daysOf, AGED as AGED_DAYS, OLD } from '@/lib/dealer/stock-variants'
 
 export const dynamic = 'force-dynamic'
@@ -120,6 +122,9 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
 
   const [{ cars: nCars, nextCars: n1Cars, openBookings, outlets, allOutlets, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }, adv] = await Promise.all([getStockList(user), getAdvisors()])
   const groupMap = await getModelGroupMap()
+  // Stock requests from SAs (LoU / cash proof attached + Request pressed).
+  const variantOf = new Map(((await supabase.from('model_codes').select('model_code,variant')).data ?? []).map((r: any) => [String(r.model_code).toUpperCase(), r.variant]))
+  const reqRows = user.role === 'advisor' ? [] : ((await supabase.from('records').select('id,status,meta,created_at').eq('category', 'stock_req').in('status', ['requested', 'hiewa'])).data ?? [])
   const variants = await getVariantClearance(tab === 'n' ? nCars : n1Cars, openBookings)
   const outletOpts = outlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allOutletOpts = allOutlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
@@ -178,6 +183,47 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
           N+1 month <span>{fmtYm(nextMonth)} · {n1Cars.length ? `${n1Cars.length} cars` : 'not received'}</span>
         </Link>
       </nav>
+
+      {reqRows.length ? (() => {
+        const allList = [...nCars, ...n1Cars]
+        const carRco = new Set(allList.map(c => c.rco).filter(Boolean) as string[])
+        const open = reqRows.filter((r: any) => !carRco.has(String(r.meta?.rco_no)))
+        if (!open.length) return null
+        const canAct = user.role === 'owner' || user.role === 'manager'
+        return (
+          <div className="tss-page">
+            <p className="rowlabel">📥 Stock requests · {open.filter((r: any) => r.status === 'requested').length} waiting{open.some((r: any) => r.status === 'hiewa') ? ` · ${open.filter((r: any) => r.status === 'hiewa').length} requested from Hiewa` : ''}</p>
+            <section className="lb-card model-card req-card">
+              <header className="lb-head">
+                <div className="lb-tabs"><span className="on lb-tab-static">REQUESTS</span></div>
+                <span className="lb-title">LoU / cash proof attached · tag a matching car or request from Hiewa</span>
+              </header>
+              <table className="tbl age-grid req-tbl">
+                <thead><tr><th>Booking</th><th>Car wanted</th><th>LoU / cash</th><th>Requested</th><th>Action</th></tr></thead>
+                <tbody>
+                  {open.sort((a: any, b: any) => String(a.meta?.requested_at).localeCompare(String(b.meta?.requested_at))).map((r: any) => {
+                    const m = r.meta ?? {}
+                    const want = { model_code: m.model_code, colour: m.colour, opt_accy: m.accy } as any
+                    const cands = allList.filter(c => isFfs(c) && !c.export_rco && !c.tag && matches(c, want))
+                      .map(c => ({ carKey: c.car_key, label: `${c.chassis ?? 'Seq ' + (c.seq ?? '?')} · ${TYPE_LABEL[c.type] ?? c.type}${daysInStock(c) != null ? ` · ${daysInStock(c)}d` : ''}` }))
+                    // The car as Hiewa writes it: variant without spaces + colour (+ accy), e.g. "CrossV 089".
+                    const carText = [String(variantOf.get(String(m.model_code ?? '').toUpperCase()) ?? m.model_code ?? '').replace(/\s+/g, ''), m.colour, m.accy].filter(Boolean).join(' ')
+                    return (
+                      <tr key={r.id}>
+                        <td><b>{m.customer ?? '—'}</b><span className="dt-sub">{m.rco_no} · {short(m.advisor_name)}</span></td>
+                        <td>{m.model_code ?? '—'}<span className="dt-sub">Colour {m.colour ?? '—'}{m.accy ? ` · Accy ${m.accy}` : ''}</span></td>
+                        <td>{m.finance === 'CASH BUYER' ? 'Cash buyer' : `LoU · ${m.finance}`}{m.lou_id ? <a className="dt-sub" href={`/lou/view/${m.lou_id}`}>📄 {m.file_name}</a> : null}</td>
+                        <td>{dmy(String(m.requested_at ?? r.created_at).slice(0, 10))}<span className="dt-sub">by {m.requested_by ?? '—'}</span>{m.hiewa_at ? <span className="dt-sub">Hiewa: {dmy(String(m.hiewa_at).slice(0, 10))}</span> : null}</td>
+                        <td>{canAct ? <StockRequestActions rcoNo={m.rco_no} candidates={cands} carText={carText} fileHref={m.lou_id ? `/lou/view/${m.lou_id}` : null} fileName={m.file_name ?? null} hiewa={r.status === 'hiewa'} /> : <span className="dt-sub">{cands.length ? `${cands.length} matching free car(s)` : 'No matching free car'}</span>}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </section>
+          </div>
+        )
+      })() : null}
 
       {(() => {
         const ready = cars.filter(onFloor)

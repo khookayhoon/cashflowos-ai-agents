@@ -18,8 +18,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const id = Number((await params).id)
   if (!Number.isInteger(id) || id <= 0) return deny('LoU not found.', 404)
 
-  const { data } = await supabase.from('order_lou').select('id,file_path,uploaded_by,rco_no').eq('id', id).maybeSingle()
-  const l = data as { id: number; file_path: string; uploaded_by: number | null; rco_no: string } | null
+  const { data } = await supabase.from('order_lou').select('id,file_path,file_name,uploaded_by,rco_no').eq('id', id).maybeSingle()
+  const l = data as { id: number; file_path: string; file_name: string | null; uploaded_by: number | null; rco_no: string } | null
   if (!l) return deny('LoU not found.', 404)
 
   const allowed =
@@ -28,7 +28,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     (user.role === 'advisor' && (await advisorOwns(user, { rco_no: l.rco_no })))
   if (!allowed) return deny("You don't have permission to open this file.", 403)
 
-  const { data: signed, error } = await supabase.storage.from('vault').createSignedUrl(l.file_path, 300)
+  const { data: signed, error } = await supabase.storage.from('vault').createSignedUrl(l.file_path, 300, l.file_name ? { download: l.file_name } : undefined)
   if (error || !signed?.signedUrl) return deny('Could not open the file — it may have been removed.', 404)
   const res = NextResponse.redirect(signed.signedUrl, 302)
   res.headers.set('Cache-Control', 'no-store')

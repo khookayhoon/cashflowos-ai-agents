@@ -8,6 +8,7 @@ import { revalidatePath } from 'next/cache'
 import { requireUser, logActivity } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import { advisorOwns, ORDER_STATUSES, PAYMENT_TYPES } from '@/lib/dealer/data'
+import { CANCEL_REASONS } from '@/lib/cancel-reasons'
 
 export type InputResult = { ok: boolean; message: string }
 export type OrderField = 'payment_type' | 'tgt_reg_date' | 'order_status'
@@ -62,6 +63,28 @@ export async function setOrderInput(input: { rcoNo: string; field: OrderField; v
   const { error } = await supabase.from('order_inputs').upsert(row, { onConflict: 'rco_no' })
   if (error) return { ok: false, message: `Could not save: ${error.message}` }
   await logActivity(user, 'order_input', { rco, field, value: raw || null })
+  revalidatePath('/orders')
+  return { ok: true, message: 'Saved.' }
+}
+
+// ── Cancellation reasons (owner, 16 Dec 2026) ─────────────────────────────────────────────
+// When an order drops out of STM as cancelled, the SA (or Owner / Manager) records why.
+// Stored in records (category 'cancel_reason', sync_key 'cancel:<RCO>').
+
+export async function setCancelReason(input: { rcoNo: string; reason: string; note?: string }): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser(['owner', 'manager', 'advisor'])
+  const rco = String(input?.rcoNo ?? '').trim().toUpperCase().slice(0, 20)
+  const reason = String(input?.reason ?? '')
+  if (!(CANCEL_REASONS as readonly string[]).includes(reason)) return { ok: false, message: 'Pick a reason.' }
+  const { data: o } = await supabase.from('dealer_orders').select('rco_no,closed_reason,customer_name').eq('rco_no', rco).maybeSingle()
+  if (!o || o.closed_reason !== 'cancelled') return { ok: false, message: 'That order is not marked cancelled.' }
+  if (user.role === 'advisor' && !(await advisorOwns(user, { rco_no: rco }))) return { ok: false, message: 'You can only explain your own cancellations.' }
+  const { error } = await supabase.from('records').upsert({
+    sync_key: `cancel:${rco}`, category: 'cancel_reason', title: String(o.customer_name ?? rco), status: 'done', amount: 0,
+    meta: { rco_no: rco, reason, note: String(input?.note ?? '').trim().slice(0, 200) || null, by: user.name ?? user.email, at: new Date().toISOString() },
+  }, { onConflict: 'sync_key' })
+  if (error) return { ok: false, message: 'Could not save: ' + error.message }
+  await logActivity(user, 'cancel_reason', { rco, reason })
   revalidatePath('/orders')
   return { ok: true, message: 'Saved.' }
 }

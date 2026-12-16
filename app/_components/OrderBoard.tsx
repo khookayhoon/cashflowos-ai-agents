@@ -13,7 +13,7 @@ import Link from 'next/link'
 export type OrderBoardEntry = {
   sa: string
   href: string
-  month: { booked: number; open: number; tagged: number; converted: number; cancelled: number; commit: number | null; expected: number | null }
+  month: { booked: number; open: number; tagged: number; converted: number; cancelled: number; noLead?: number; commit: number | null; expected: number | null }
   book: { open: number; matched: number; aged: number; oldest: number | null; noLou: number }
 }
 
@@ -57,6 +57,7 @@ export default function OrderBoard({ entries, monthLabel, active, aged = 90 }: {
           {tab === 'month' ? (
             <span className="mb-line">
               <b>Order</b> {e.month.booked}{e.month.commit != null ? ` / ${e.month.commit} commit` : ''} · {e.month.open} open · {e.month.tagged} tagged · {e.month.converted} converted{e.month.cancelled ? <> · <span className="neg">{e.month.cancelled} cancelled</span></> : null}
+              {e.month.noLead ? <> · <span className="neg">{e.month.noLead} without a lead first</span></> : null}
               {e.month.expected != null ? <> · <span className={red(e.month.booked < e.month.expected)}>{e.month.expected} expected by today</span></> : null}
             </span>
           ) : (

@@ -33,6 +33,7 @@ export type CommCar = {
   rco_no: string | null; chassis: string | null; model_code: string | null; group: string
   customer: string | null; sa: string
   cash: boolean | null           // null = payment type not known yet
+  tgt_reg: string | null         // SA's target registration date (cars not registered yet)
   input: CommInput
   lines: CommLine[]              // the breakdown
   total: number
@@ -90,10 +91,14 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
   // Payment type for cars not registered yet (Orders tab › Order type).
   const forecast = situation?.forecastList ?? []
   const pay = new Map<string, string>()
+  const tgt = new Map<string, string>()
   const rcos = forecast.map(c => up(c.rco_no))
   for (let i = 0; i < rcos.length; i += 200) {
-    const { data } = await supabase.from('order_inputs').select('rco_no,payment_type').in('rco_no', rcos.slice(i, i + 200))
-    for (const r of data ?? []) if (r.payment_type) pay.set(up(r.rco_no), String(r.payment_type))
+    const { data } = await supabase.from('order_inputs').select('rco_no,payment_type,tgt_reg_date').in('rco_no', rcos.slice(i, i + 200))
+    for (const r of data ?? []) {
+      if (r.payment_type) pay.set(up(r.rco_no), String(r.payment_type))
+      if (r.tgt_reg_date) tgt.set(up(r.rco_no), String(r.tgt_reg_date))
+    }
   }
 
   const rateOf = (code: string | null, group: string): CommRate | null =>
@@ -118,7 +123,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     raw.push({
       key, status: 'registered', date: s.reg_date, rco_no: s.rco_no ? up(s.rco_no) : null, chassis: up(s.chassis_no), model_code: s.model_code,
       group: groupOf(map, s.model_code), customer: s.customer_name, sa,
-      cash: !(Number(s.hp_amount ?? 0) > 0 || !!s.bank_code), input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
+      cash: !(Number(s.hp_amount ?? 0) > 0 || !!s.bank_code), tgt_reg: null, input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
     })
   }
   for (const c of forecast) {
@@ -127,7 +132,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     raw.push({
       key, status: 'possible', date: today, rco_no: up(c.rco_no), chassis: c.chassis, model_code: c.model_code,
       group: groupOf(map, c.model_code), customer: c.customer_name, sa: adv.short(c.advisor_name),
-      cash: p ? p === 'cash' : null, input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
+      cash: p ? p === 'cash' : null, tgt_reg: tgt.get(up(c.rco_no)) ?? null, input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
     })
   }
 

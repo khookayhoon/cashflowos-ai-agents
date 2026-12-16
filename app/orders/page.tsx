@@ -7,7 +7,11 @@
 // Status (Pending / Tagged / Registered) is tagged by Owner/Manager; Order Type + Tgt Reg come from the SA.
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
-import { advisorUnlinked, dateKL, fmtDate, getOrders, getRegistrations, type OrderReg, type OrderRow } from '@/lib/dealer/data'
+import { advisorUnlinked, dateKL, fmtDate, getFinanceCodes, getOrders, getRegistrations, type OrderReg, type OrderRow } from '@/lib/dealer/data'
+import LouUpload from '@/app/_components/LouUpload'
+import RequestStock from '@/app/_components/RequestStock'
+import CancelReasonCell from '@/app/_components/CancelReasonCell'
+import { CANCEL_REASONS } from '@/lib/cancel-reasons'
 import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
@@ -39,7 +43,7 @@ const FLAGS: Array<[keyof OrderRow, string]> = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 // Quick filters above the bookings list (?f=)
-const QUICK: Array<[string, string]> = [['aged', `Aged > ${AGED} days`], ['unmatched', 'Not matched'], ['nolou', 'No LoU'], ['nostatus', 'Status not set']]
+const QUICK: Array<[string, string]> = [['aged', `Aged > ${AGED} days`], ['unmatched', 'Not matched'], ['nolou', 'No LoU'], ['nostatus', 'Status not set'], ['nolead', 'No lead'], ['late', 'Lead keyed in late'], ['loanrisk', 'Loan not approved']]
 
 export default async function Orders({ searchParams }: { searchParams: Promise<{ model?: string; code?: string; sa?: string; f?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
@@ -49,11 +53,42 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const isAdvisor = user.role === 'advisor'
   // Status: Owner/Manager tag it. Order Type + Tgt Reg: the SA keys them in (Advisor view) — read-only here.
   const canTagStatus = user.role === 'owner' || user.role === 'manager'
+  const [finances, reqRows] = await Promise.all([
+    isAdvisor ? getFinanceCodes().catch(() => [] as string[]) : Promise.resolve([] as string[]),
+    supabase.from('records').select('status,meta').eq('category', 'stock_req').then(r => r.data ?? []),
+  ])
+  const reqStatus = new Map<string, string>((reqRows as any[]).map(r => [String(r.meta?.rco_no), String(r.status)]))
+  // Leads linked to orders (lead-first rule) + answered SOS cases (approved counter-offers).
+  const [leadRows, sosRows] = await Promise.all([
+    supabase.from('records').select('id,title,created_at,status,meta').eq('category', 'lead').not('meta->>rco_no', 'is', null).then(r => r.data ?? []),
+    supabase.from('records').select('created_at,meta').eq('category', 'sos').eq('status', 'answered').then(r => r.data ?? []),
+  ])
+  const leadOf = new Map<string, any>((leadRows as any[]).map(l => [String(l.meta?.rco_no).toUpperCase(), l]))
+  const keyedOnKL = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString().slice(0, 10)
+  const leadCheck = (o: OrderRow): { status: 'ok' | 'late' | 'none'; lead: any | null } => {
+    const l = leadOf.get(o.rco_no.trim().toUpperCase())
+    if (!l) return { status: 'none', lead: null }
+    return { status: o.rco_date && keyedOnKL(l.created_at) > o.rco_date ? 'late' : 'ok', lead: l }
+  }
+  const sosFor = (leadId: number | undefined) => (sosRows as any[]).filter(c => Number(c.meta?.lead_id) === leadId && c.meta?.reply?.decision === 'counter').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] ?? null
+  // Loan status: LoU attached → approved; else the lead's loan pre-check; cash deals don't need one.
+  const loanOf = (o: OrderRow): { label: string; risk: boolean } => {
+    const l = leadCheck(o).lead
+    const deal = l?.meta?.deal ?? {}
+    const cash = o.input.payment_type === 'cash' || o.lou?.finance === 'CASH BUYER' || deal.payment === 'cash'
+    if (cash) return { label: 'Cash', risk: false }
+    if (o.lou) return { label: `Loan approved (LoU ${o.lou.finance})`, risk: false }
+    const lc = deal.loan_check as string | undefined
+    const isLoan = o.input.payment_type === 'loan' || deal.payment === 'loan' || !!lc
+    if (!isLoan) return { label: 'Payment type not set', risk: false }
+    if (lc === 'approved') return { label: `Loan approved${deal.bank ? ` (${deal.bank})` : ''} — LoU not attached`, risk: false }
+    return { label: lc === 'submitted' ? `Loan submitted${deal.bank ? ` (${deal.bank})` : ''}` : lc === 'rejected' ? 'Loan rejected' : 'Loan not checked yet', risk: true }
+  }
   const [all, groupMap, adv, stockList] = await Promise.all([
     getOrders(user),
     getModelGroupMap(),
     getAdvisors(),
-    isAdvisor ? Promise.resolve(null) : getStockList(user).catch(e => {
+    getStockList(user).catch(e => {
       console.warn('[KKH] Orders: could not read stock list:', e?.message)
       return null
     }),
@@ -101,6 +136,14 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
 
   const monthStart = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7) + '-01'
   const monthName = MONTHS[Number(monthStart.slice(5, 7)) - 1]
+  // Orders cancelled this month (dropped out of STM without a sale) + the SA's reason.
+  const nextMonthStart = (() => { const [yy, mm] = monthStart.slice(0, 7).split('-').map(Number); return mm === 12 ? `${yy + 1}-01-01` : `${yy}-${String(mm + 1).padStart(2, '0')}-01` })()
+  const [cancelRows, reasonRows] = await Promise.all([
+    supabase.from('dealer_orders').select('rco_no,rco_date,closed_at,customer_name,advisor_name,model_code').eq('closed_reason', 'cancelled').gte('closed_at', monthStart).lt('closed_at', nextMonthStart).then(r => r.data ?? []),
+    supabase.from('records').select('meta').eq('category', 'cancel_reason').then(r => r.data ?? []),
+  ])
+  const reasonOf = new Map<string, any>((reasonRows as any[]).map(r => [String(r.meta?.rco_no), r.meta]))
+  const cancels = (cancelRows as any[]).filter(c => !isAdvisor || adv.short(c.advisor_name) === adv.short(user.advisor_name))
   const withGroup = all.map(o => ({ ...o, group: groupOf(groupMap, o.model_code) }))
   const counts = emptyCounts()
   for (const o of withGroup) counts[o.group]++
@@ -141,12 +184,18 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     if (quick === 'unmatched') return !carOf(o)
     if (quick === 'nolou') return !o.lou && o.input.payment_type !== 'cash'
     if (quick === 'nostatus') return !o.input.order_status
+    if (quick === 'nolead') return leadCheck(o).status === 'none'
+    if (quick === 'late') return leadCheck(o).status === 'late'
+    if (quick === 'loanrisk') return loanOf(o).risk
     return true
   }
   const quickCount = (k: string) => byDate.filter(o => (!code || (o.model_code ?? '—') === code) && (!sa || adv.short(o.advisor_name) === sa)).filter(o => {
     if (k === 'aged') return (o.aging ?? 0) > AGED
     if (k === 'unmatched') return !carOf(o)
     if (k === 'nolou') return !o.lou && o.input.payment_type !== 'cash'
+    if (k === 'nolead') return leadCheck(o).status === 'none'
+    if (k === 'late') return leadCheck(o).status === 'late'
+    if (k === 'loanrisk') return loanOf(o).risk
     return !o.input.order_status
   }).length
   const listed = byDate.filter(o => (!code || (o.model_code ?? '—') === code) && (!sa || adv.short(o.advisor_name) === sa) && quickTest(o))
@@ -192,7 +241,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     return {
       sa: n,
       href: qs({ sa: sa === n ? null : n }),
-      month: { booked: openMtd + converted + cancelled, open: openMtd - taggedMtd, tagged: taggedMtd, converted, cancelled, commit, expected: commit != null ? Math.round((commit * day) / daysInMonth) : null },
+      month: { booked: openMtd + converted + cancelled, open: openMtd - taggedMtd, tagged: taggedMtd, converted, cancelled, noLead: mine.filter(o => isMtd(o) && leadCheck(o).status !== 'ok').length, commit, expected: commit != null ? Math.round((commit * day) / daysInMonth) : null },
       book: {
         open: old.length,
         matched: old.filter(o => !!carOf(o)).length,
@@ -229,7 +278,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     <table className="tbl order-tbl order-compact">
       <thead>
         <tr>
-          <th>RCO</th><th>Car</th><th>Customer</th><th>SA</th><th>Aging</th><th>Order type</th><th>LoU</th><th>Status</th><th>Car matched / expected</th><th>Tgt reg</th>
+          <th>RCO</th><th>Car</th><th>Customer · lead</th><th>SA</th><th>Aging</th><th>Order type</th><th>LoU</th><th>Status</th><th>Car matched / expected</th><th>Tgt reg</th>
         </tr>
       </thead>
       <tbody>
@@ -244,11 +293,25 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                 <b>{o.group}</b> <span className="cap">{o.model_code ?? '—'}</span>
                 <span className="dt-sub">Colour {o.ext_colour ?? '—'}{o.opt_accy ? ` · ${o.opt_accy}` : ''}</span>
               </td>
-              <td data-label="Customer">{o.customer_name ?? '—'}</td>
+              <td data-label="Customer · lead">
+                {o.customer_name ?? '—'}
+                {(() => {
+                  const lc = leadCheck(o)
+                  const sos = sosFor(lc.lead?.id)
+                  return (
+                    <>
+                      {lc.status === 'none' ? <span className="dt-sub neg">No lead</span>
+                        : <Link className={`dt-sub ${lc.status === 'late' ? 'neg' : 'pct-ok'}`} href={`/leads?sa=${encodeURIComponent(adv.short(o.advisor_name))}&f=all`}>{lc.status === 'late' ? 'Lead keyed in late' : '✓ Lead first'} · {lc.lead.title}</Link>}
+                      {sos ? <span className="dt-sub">🆘 SOS approved: RM {Number(sos.meta.reply.amount ?? 0).toLocaleString('en-MY')} — {sos.meta.reply.message} ({sos.meta.reply.by})</span> : null}
+                    </>
+                  )
+                })()}
+              </td>
               <td data-label="SA">{adv.short(o.advisor_name)}</td>
               <td data-label="Aging">{o.aging == null ? '—' : <span className={isAged ? 'dt-aged' : undefined}>{o.aging} days</span>}</td>
               <td data-label="Order type">
                 <OrderInputCell rcoNo={o.rco_no} field="payment_type" value={o.input.payment_type} editable={false} />
+                <span className={`dt-sub${loanOf(o).risk ? ' neg' : ''}`}>{loanOf(o).label}</span>
               </td>
               {/* Owner/Manager only look at the LoU here — the SA attaches it from the Advisor view. */}
               <td data-label="LoU">
@@ -297,7 +360,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       <thead>
         <tr>
           <th>RCO no</th><th>RCO date</th><th>Model</th><th>Colour</th><th>Matched car</th><th>Customer</th>
-          <th>Advisor</th><th>Status</th><th>Flags</th><th>Aging</th><th>Proofs</th>
+          <th>Advisor</th><th>Status</th><th>Flags</th><th>Aging</th><th>LoU / cash proof · stock</th><th>Proofs</th>
         </tr>
       </thead>
       <tbody>
@@ -320,6 +383,17 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                 )}
               </td>
               <td data-label="Aging">{o.aging == null ? '—' : <span className={isAged ? 'dt-aged' : undefined}>{o.aging} days</span>}</td>
+              <td data-label="LoU / cash proof · stock">
+                {o.lou ? (
+                  <a className="lou-link" href={`/lou/view/${o.lou.id}`} title="Download the renamed file">📄 {o.lou.file_name ?? o.lou.finance}</a>
+                ) : null}
+                {carOf(o) ? <span className="dt-sub pct-ok">Car: {carOf(o)!.chassis ?? `Seq ${carOf(o)!.seq}`}</span> : (
+                  <>
+                    <LouUpload rcoNo={o.rco_no} finances={finances} replace={!!o.lou} />
+                    <RequestStock rcoNo={o.rco_no} hasFile={!!o.lou} status={reqStatus.get(o.rco_no) ?? null} />
+                  </>
+                )}
+              </td>
               <td data-label="Proofs">
                 <div className="dt-proofs">
                   <ProofLinks proofs={o.proofs} />
@@ -388,6 +462,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                   <p className="tk-s">
                     {top3.length ? <>Top: {top3.map(([g, n], i) => <span key={g}>{i ? ' · ' : ''}<Link href={qs({ model: g })} className="mb-link">{g}</Link> {n}</span>)}</> : `booked before ${monthName}, not yet invoiced`}
                   </p>
+                  <p className="tk-s"><Link href={qs({ f: 'nolead' })} className="neg">{rows.filter(o => leadCheck(o).status === 'none').length} without a lead</Link> · <Link href={qs({ f: 'loanrisk' })} className="neg">{rows.filter(o => loanOf(o).risk).length} loan not approved</Link></p>
                 </div>
                 <Link href={qs({ f: 'unmatched' })} className="tk tk-link">
                   <p className="tk-l">Matched Stocks</p>
@@ -453,6 +528,38 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         <div className="tss-page">
           <p className="rowlabel">SA bookings{model ? ` — ${model}` : ''} · click a name to show their bookings</p>
           <OrderBoard entries={board} monthLabel={monthName} active={sa} aged={AGED} />
+        </div>
+      ) : null}
+
+      {cancels.length ? (
+        <div className="tss-page">
+          <p className="rowlabel">Cancelled in {monthName} · {cancels.length} order{cancels.length === 1 ? '' : 's'}{cancels.filter(c => !reasonOf.get(c.rco_no)).length ? ` — ${cancels.filter(c => !reasonOf.get(c.rco_no)).length} without a reason yet` : ''}</p>
+          <section className="lb-card model-card">
+            <header className="lb-head">
+              <div className="lb-tabs"><span className="on lb-tab-static">CANCELLED</span></div>
+              <span className="lb-title">
+                {[...cancels.reduce((m, c) => { const r = reasonOf.get(c.rco_no)?.reason ?? 'No reason yet'; return m.set(r, (m.get(r) ?? 0) + 1) }, new Map<string, number>())].sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}`).join(' · ')}
+              </span>
+            </header>
+            <table className="tbl age-grid">
+              <thead><tr><th>Booking</th><th>SA</th><th>Car</th><th>Booked</th><th>Cancelled</th><th>Reason</th></tr></thead>
+              <tbody>
+                {cancels.sort((a, b) => String(b.closed_at).localeCompare(String(a.closed_at))).map(c => (
+                  <tr key={c.rco_no}>
+                    <td><b>{c.customer_name ?? '—'}</b><span className="dt-sub">{c.rco_no}</span></td>
+                    <td>{adv.short(c.advisor_name)}</td>
+                    <td>{c.model_code ?? '—'}</td>
+                    <td>{fmtDate(c.rco_date)}</td>
+                    <td>{fmtDate(String(c.closed_at).slice(0, 10))}</td>
+                    <td>
+                      <CancelReasonCell rcoNo={c.rco_no} reason={reasonOf.get(c.rco_no)?.reason ?? null} reasons={CANCEL_REASONS} editable={isAdvisor || user.role === 'owner' || user.role === 'manager'} />
+                      {reasonOf.get(c.rco_no)?.by ? <span className="dt-sub">by {reasonOf.get(c.rco_no).by}</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         </div>
       ) : null}
 

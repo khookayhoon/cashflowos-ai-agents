@@ -71,7 +71,7 @@ export default function Nav({ role, pendingCount, badges }: { role: Role; pendin
               {t.href === '/approvals' && pendingCount ? (
                 <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
               ) : null}
-              {badges?.[t.href] ? <span className="nav-badge" aria-label={`${badges[t.href]} waiting`} title="SOS cases waiting">{badges[t.href]}</span> : null}
+              {badges?.[t.href] ? <span className="nav-badge" aria-label={`${badges[t.href]} waiting`} title="Waiting for you">{badges[t.href]}</span> : null}
             </Link>
           ))}
         </div>
