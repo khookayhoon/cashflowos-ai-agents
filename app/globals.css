@@ -687,3 +687,24 @@ code {
 /* The Money placeholders */
 .kpi-card.kpi-soon { border-style: dashed; border-top: 3px dashed var(--t-grey); background: var(--t-off-white); }
 .kpi-soon-t { margin: 6px 0 4px; font-size: 20px; font-weight: 700; color: var(--t-mid-grey); }
+/* Orders tab: compact table, aging grid, quick filters, chart pace + click */
+.order-compact td { vertical-align: top; }
+.order-compact .dt-sub { display: block; font-size: 12px; color: var(--t-dark-grey); }
+.order-compact .exp-car .neg { font-weight: 700; }
+.tss-page .age-grid td, .tss-page .age-grid th { text-align: center; }
+.tss-page .age-grid td:first-child, .tss-page .age-grid th:first-child, .tss-page .age-grid td:last-child, .tss-page .age-grid th:last-child { text-align: left; }
+.quick-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 12px; }
+.quick-f .qf { padding: 5px 12px; border: 1px solid var(--t-grey); border-radius: 999px; font-size: 13px; color: var(--t-black); text-decoration: none; background: var(--t-white); }
+.quick-f .qf b { color: var(--t-red); margin-left: 4px; }
+.quick-f .qf.on { background: var(--t-black); color: var(--t-white); border-color: var(--t-black); }
+.quick-f .qf.on b { color: var(--t-white); }
+a.sapc-col { color: inherit; text-decoration: none; cursor: pointer; }
+a.sapc-col.on .sapc-bar { outline: 2px solid var(--t-red); }
+.sapc-pace { position: absolute; left: 10%; right: 10%; border-top: 2px dashed var(--t-red); }
+.sap-key.pace-h { display: inline-block; width: 14px; border-top: 2px dashed var(--t-red); vertical-align: middle; margin-right: 4px; }
+.order-tbl.order-compact td, .order-tbl.order-compact th { white-space: normal; }
+.order-tbl.order-compact { width: 100%; }
+.order-tbl.order-compact td[data-label="RCO"], .order-tbl.order-compact td[data-label="Aging"] { white-space: nowrap; }
+.neg { color: var(--t-red); }
+.order-tbl.order-compact td { word-break: normal; overflow-wrap: normal; }
+.order-tbl.order-compact td[data-label="Car"] .cap { white-space: nowrap; }

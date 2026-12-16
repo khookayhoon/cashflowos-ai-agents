@@ -20,6 +20,11 @@ import { getStockList } from '@/lib/dealer/stock-list'
 import { saCommitments } from '@/lib/sa'
 import SaPerfChart, { type SaPerf } from '@/app/_components/SaPerfChart'
 import OrderFilters, { type FilterOption } from '@/app/_components/OrderFilters'
+import { getSituation } from '@/lib/situation'
+import { modelSupply } from '@/lib/models'
+import Link from 'next/link'
+import { supabase } from '@/lib/supabase'
+import OrderBoard, { type OrderBoardEntry } from '@/app/_components/OrderBoard'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,9 +38,12 @@ const FLAGS: Array<[keyof OrderRow, string]> = [
 ]
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export default async function Orders({ searchParams }: { searchParams: Promise<{ model?: string; code?: string; sa?: string }> }) {
+// Quick filters above the bookings list (?f=)
+const QUICK: Array<[string, string]> = [['aged', `Aged > ${AGED} days`], ['unmatched', 'Not matched'], ['nolou', 'No LoU'], ['nostatus', 'Status not set']]
+
+export default async function Orders({ searchParams }: { searchParams: Promise<{ model?: string; code?: string; sa?: string; f?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
-  const { model: m, code: codeParam, sa: saParam } = await searchParams
+  const { model: m, code: codeParam, sa: saParam, f: quick } = await searchParams
   const model: ModelGroup | null = isModelGroup(m) ? m : null
   const unlinked = advisorUnlinked(user)
   const isAdvisor = user.role === 'advisor'
@@ -50,6 +58,18 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       return null
     }),
   ])
+  // Month situation (booked / converted / cancelled / order target) + supply per model code.
+  const [situation, supply] = isAdvisor
+    ? [null, null]
+    : await Promise.all([
+        getSituation().catch(e => { console.warn('[KKH] Orders: situation:', e?.message); return null }),
+        modelSupply().catch(e => { console.warn('[KKH] Orders: supply:', e?.message); return null }),
+      ])
+  const codeSupply = new Map<string, { waiting: number; free: number; incoming: number }>()
+  for (const g of Object.values(supply ?? {})) for (const c of g.codes) codeSupply.set(c.code, c)
+  const now = new Date(Date.now() + 8 * 3600_000)
+  const day = now.getUTCDate()
+  const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate()
   const commits = isAdvisor
     ? null
     : await saCommitments().catch(e => {
@@ -97,6 +117,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   for (const o of mtd) perfOf(adv.short(o.advisor_name)).orders++
   const saPerf = [...perf.values()]
 
+
   // Quick filters for the bookings list (Model via the pills/dropdown, then Model Code + SA).
   const tally = (vals: string[]) => {
     const c = new Map<string, number>()
@@ -108,7 +129,64 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const saOpts = tally(rows.map(o => adv.short(o.advisor_name)))
   const code = codeParam && codeOpts.some(o => o.value === codeParam) ? codeParam : null
   const sa = saParam && saOpts.some(o => o.value === saParam) ? saParam : null
-  const listed = byDate.filter(o => (!code || (o.model_code ?? '—') === code) && (!sa || adv.short(o.advisor_name) === sa))
+  const quickTest = (o: (typeof rows)[number]) => {
+    if (quick === 'aged') return (o.aging ?? 0) > AGED
+    if (quick === 'unmatched') return !carOf(o)
+    if (quick === 'nolou') return !o.lou && o.input.payment_type !== 'cash'
+    if (quick === 'nostatus') return !o.input.order_status
+    return true
+  }
+  const quickCount = (k: string) => byDate.filter(o => (!code || (o.model_code ?? '—') === code) && (!sa || adv.short(o.advisor_name) === sa)).filter(o => {
+    if (k === 'aged') return (o.aging ?? 0) > AGED
+    if (k === 'unmatched') return !carOf(o)
+    if (k === 'nolou') return !o.lou && o.input.payment_type !== 'cash'
+    return !o.input.order_status
+  }).length
+  const listed = byDate.filter(o => (!code || (o.model_code ?? '—') === code) && (!sa || adv.short(o.advisor_name) === sa) && quickTest(o))
+  const qs = (extra: Record<string, string | null>) => {
+    const p = new URLSearchParams()
+    if (model) p.set('model', model)
+    if (code) p.set('code', code)
+    if (sa) p.set('sa', sa)
+    if (quick) p.set('f', quick)
+    for (const [k, v] of Object.entries(extra)) { if (v == null) p.delete(k); else p.set(k, v) }
+    const q = p.toString()
+    return q ? `/orders?${q}` : '/orders'
+  }
+
+  // Aging by model (all open bookings): 0–30 · 31–60 · 61–90 · 90+ days.
+  const BUCKETS: Array<[string, (d: number) => boolean]> = [['0–30', d => d <= 30], ['31–60', d => d > 30 && d <= 60], ['61–90', d => d > 60 && d <= 90], ['90+', d => d > 90]]
+  const ageGroups = [...new Set(withGroup.map(o => o.group))].sort((a, b) => withGroup.filter(o => o.group === b).length - withGroup.filter(o => o.group === a).length)
+  const ageCell = (g: string, f: (d: number) => boolean) => withGroup.filter(o => o.group === g && f(o.aging ?? 0)).length
+
+  // SA bookings board: this month (booked = still open + converted + cancelled) and the open book.
+  const [convRows, cancRows] = isAdvisor
+    ? [[], []]
+    : await Promise.all([
+        supabase.from('dealer_sales').select('advisor_name,advisor_code,model_code').gte('rco_date', monthStart).then(r => r.data ?? []),
+        supabase.from('dealer_orders').select('advisor_name,model_code').eq('closed_reason', 'cancelled').gte('rco_date', monthStart).then(r => r.data ?? []),
+      ])
+  const inModel = (code: string | null) => !model || groupOf(groupMap, code) === model
+  const boardSas = [...new Set([...(commits?.rows ?? []).map(r => r.short), ...rows.map(o => adv.short(o.advisor_name))])].filter(n => n && n !== '—' && n.toUpperCase() !== 'OFFICE')
+  const board: OrderBoardEntry[] = boardSas.map(n => {
+    const mine = rows.filter(o => adv.short(o.advisor_name) === n)
+    const openMtd = mine.filter(isMtd).length
+    const converted = (convRows as any[]).filter(r => inModel(r.model_code) && adv.short(r.advisor_name, r.advisor_code) === n).length
+    const cancelled = (cancRows as any[]).filter(r => inModel(r.model_code) && adv.short(r.advisor_name) === n).length
+    const commit = model ? null : (commits?.rows.find(r => r.short === n)?.orderCommitMtd ?? null)
+    return {
+      sa: n,
+      href: qs({ sa: sa === n ? null : n }),
+      month: { booked: openMtd + converted + cancelled, open: openMtd, converted, cancelled, commit, expected: commit != null ? Math.round((commit * day) / daysInMonth) : null },
+      book: {
+        open: mine.length,
+        matched: mine.filter(o => !!carOf(o)).length,
+        aged: mine.filter(o => (o.aging ?? 0) > AGED).length,
+        oldest: mine.reduce<number | null>((m, o) => (o.aging != null && (m == null || o.aging > m) ? o.aging : m), null),
+        noLou: mine.filter(o => !o.lou && o.input.payment_type !== 'cash').length,
+      },
+    }
+  })
 
   // Registered? — sales register (reg no. / date) by RCO# or matched chassis, else Toyota's JPJ flag.
   const regs: Map<string, OrderReg> = isAdvisor
@@ -120,69 +198,73 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const aged = rows.filter(o => (o.aging ?? 0) > AGED).length
   const canUpload = can.uploadProof(user.role)
 
+  // Owner / Manager table — compact (no sideways scroll): RCO · Car · Customer · SA · Aging ·
+  // Order type · LoU · Status · Car matched / expected car · Tgt reg.
+  const expectedOf = (o: OrderRow) => {
+    const c = codeSupply.get(String(o.model_code ?? '').trim().toUpperCase())
+    if (!c) return <span className="neg">No allocation info</span>
+    if (c.free > 0) return <span>{c.free} free in stock · {c.incoming} in {monthName} FDP for {c.waiting} waiting</span>
+    if (c.incoming > 0) return <span className={c.incoming < c.waiting ? 'neg' : ''}>{monthName} FDP: {c.incoming} coming for {c.waiting} waiting</span>
+    return <span className="neg">No allocation · {c.waiting} waiting</span>
+  }
   const table = (list: typeof rows) => (
-    <div className="tbl-scroll">
-    <table className="tbl order-tbl">
+    <table className="tbl order-tbl order-compact">
       <thead>
         <tr>
-          <th>RCO#</th><th>RCO Date</th><th>Model</th><th>Model Code</th><th>Col</th><th>Opt Accy</th><th>Customer</th>
-          <th>SA</th><th>Aging</th><th>Order Type</th><th>LoU</th><th>Date Attached</th><th>Status</th><th>Matched Chassis/Seq#</th><th>AP</th><th>Tgt Reg</th>
+          <th>RCO</th><th>Car</th><th>Customer</th><th>SA</th><th>Aging</th><th>Order type</th><th>LoU</th><th>Status</th><th>Car matched / expected</th><th>Tgt reg</th>
         </tr>
       </thead>
       <tbody>
         {list.map(o => {
           const isAged = (o.aging ?? 0) > AGED
           const car = carOf(o)
+          const reg = regOf(o)
           return (
             <tr key={o.rco_no}>
-              <td data-label="RCO#">{o.rco_no}</td>
-              <td data-label="RCO Date">{fmtDate(o.rco_date)}</td>
-              <td data-label="Model"><b>{o.group}</b></td>
-              <td data-label="Model Code">{o.model_code ?? '—'}</td>
-              <td data-label="Col">{o.ext_colour ?? '—'}</td>
-              <td data-label="Opt Accy">{o.opt_accy ?? <span className="muted">—</span>}</td>
+              <td data-label="RCO"><b>{o.rco_no}</b><span className="dt-sub">{fmtDate(o.rco_date)}</span></td>
+              <td data-label="Car">
+                <b>{o.group}</b> <span className="cap">{o.model_code ?? '—'}</span>
+                <span className="dt-sub">Colour {o.ext_colour ?? '—'}{o.opt_accy ? ` · ${o.opt_accy}` : ''}</span>
+              </td>
               <td data-label="Customer">{o.customer_name ?? '—'}</td>
               <td data-label="SA">{adv.short(o.advisor_name)}</td>
               <td data-label="Aging">{o.aging == null ? '—' : <span className={isAged ? 'dt-aged' : undefined}>{o.aging} days</span>}</td>
-              <td data-label="Order Type">
+              <td data-label="Order type">
                 <OrderInputCell rcoNo={o.rco_no} field="payment_type" value={o.input.payment_type} editable={false} />
               </td>
               {/* Owner/Manager only look at the LoU here — the SA attaches it from the Advisor view. */}
               <td data-label="LoU">
-                <div className="dt-proofs">
-                  {o.lou ? (
-                    <a className="lou-link" href={`/lou/view/${o.lou.id}`} target="_blank" rel="noopener noreferrer" title={o.lou.file_name ?? 'LoU'}>
-                      📄 LoU · <b>{o.lou.finance}</b>
-                    </a>
-                  ) : o.input.payment_type === 'loan' ? (
-                    <span className="lou-need">LoU needed</span>
-                  ) : o.input.payment_type ? (
-                    <span className="muted">Not needed</span>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
-                </div>
+                {o.lou ? (
+                  <a className="lou-link" href={`/lou/view/${o.lou.id}`} target="_blank" rel="noopener noreferrer" title={o.lou.file_name ?? 'LoU'}>
+                    📄 {o.lou.finance}<span className="dt-sub">{fmtDate(dateKL(o.lou.created_at))}</span>
+                  </a>
+                ) : o.input.payment_type === 'loan' ? (
+                  <span className="lou-need">LoU needed</span>
+                ) : o.input.payment_type ? (
+                  <span className="muted">Not needed</span>
+                ) : (
+                  <span className="muted">—</span>
+                )}
               </td>
-              <td data-label="Date Attached">{o.lou ? fmtDate(dateKL(o.lou.created_at)) : <span className="muted">—</span>}</td>
               <td data-label="Status">
                 <OrderInputCell rcoNo={o.rco_no} field="order_status" value={o.input.order_status} editable={canTagStatus} />
-                {(() => {
-                  const reg = regOf(o)
-                  if (!reg) return null
-                  const label = reg.source === 'jpj' ? 'JPJ registered (Toyota)' : `Registered${reg.reg_no ? ` · ${reg.reg_no}` : ''}${reg.reg_date ? ` · ${fmtDate(reg.reg_date)}` : ''}`
-                  return <span className={`reg-check${o.input.order_status === 'registered' ? '' : ' todo'}`} title={o.input.order_status === 'registered' ? label : `${label} — tag Status as Registered`}>✓ {label}</span>
-                })()}
+                {reg ? (
+                  <span className={`reg-check${o.input.order_status === 'registered' ? '' : ' todo'}`}>
+                    ✓ {reg.source === 'jpj' ? 'JPJ registered (Toyota)' : `Registered${reg.reg_no ? ` · ${reg.reg_no}` : ''}${reg.reg_date ? ` · ${fmtDate(reg.reg_date)}` : ''}`}
+                  </span>
+                ) : null}
               </td>
-              <td data-label="Matched Chassis/Seq#">
+              <td data-label="Car matched / expected">
                 {car ? (
                   <span>
                     {car.chassis ?? <span className="muted">No chassis yet</span>}
-                    {car.seq ? <><br /><span className="cap">Seq {car.seq}</span></> : null}
+                    <span className="dt-sub">{car.seq ? `Seq ${car.seq}` : ''}{car.seq && car.ap ? ' · ' : ''}{car.ap ? `AP ${fmtDate(car.ap)}` : ''}</span>
                   </span>
-                ) : <span className="muted">Not matched</span>}
+                ) : (
+                  <span className="exp-car"><span className="muted">Not matched</span><span className="dt-sub">{expectedOf(o)}</span></span>
+                )}
               </td>
-              <td data-label="AP">{car?.ap ? fmtDate(car.ap) : <span className="muted">—</span>}</td>
-              <td data-label="Tgt Reg">
+              <td data-label="Tgt reg">
                 <OrderInputCell rcoNo={o.rco_no} field="tgt_reg_date" value={o.input.tgt_reg_date} editable={false} />
               </td>
             </tr>
@@ -190,7 +272,6 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         })}
       </tbody>
     </table>
-    </div>
   )
 
   const advisorTable = (list: typeof rows) => (
@@ -249,14 +330,82 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
 
       <ModelPills path="/orders" counts={counts} active={model} />
 
-      <div className="grid">
-        <Stat label={`MTD (${monthName})`} value={mtd.length} />
-        <Stat label="Outstanding" value={outstanding.length} />
-        <Stat label="Matched to a car" value={matched} />
-        <Stat label={`Aged > ${AGED} days`} value={aged} yes={aged > 0} />
-      </div>
+      {isAdvisor ? (
+        <div className="grid">
+          <Stat label={`MTD (${monthName})`} value={mtd.length} />
+          <Stat label="Outstanding" value={outstanding.length} />
+          <Stat label="Matched to a car" value={matched} />
+          <Stat label={`Aged > ${AGED} days`} value={aged} yes={aged > 0} />
+        </div>
+      ) : (
+        <div className="tss-page">
+          {(() => {
+            const t = situation?.total
+            const tgt = t?.mtdTarget ?? null
+            const expected = tgt != null ? Math.round((tgt * day) / daysInMonth) : null
+            const booked = t?.mtd ?? mtd.length
+            return (
+              <div className="tss-kpis">
+                <div className="tk">
+                  <p className="tk-l">Booked in {monthName}</p>
+                  <p className="tk-v">{booked}</p>
+                  <p className="tk-s">{t ? `${t.mtdLeft} still open · ${t.mtdSold} converted to sales · ${t.mtdCancelled} cancelled` : `${mtd.length} still open`}</p>
+                </div>
+                <div className={`tk${expected != null && booked < expected ? ' tk-below' : ''}`}>
+                  <p className="tk-l">vs {monthName} order target</p>
+                  <p className="tk-v">{booked} / {tgt ?? '—'}</p>
+                  <p className="tk-s">{tgt ? `${Math.round((booked / tgt) * 100)}% · ${expected} expected by today (day ${day} of ${daysInMonth})` : 'No order target in the sheet'}</p>
+                </div>
+                <div className="tk">
+                  <p className="tk-l">Outstanding</p>
+                  <p className="tk-v">{outstanding.length}</p>
+                  <p className="tk-s">booked before {monthName}, not yet invoiced</p>
+                </div>
+                <Link href={qs({ f: 'unmatched' })} className="tk tk-link">
+                  <p className="tk-l">Matched to a car</p>
+                  <p className="tk-v">{matched}</p>
+                  <p className="tk-s">of {rows.length} open bookings · {rows.length - matched} not matched</p>
+                </Link>
+                <Link href={qs({ f: 'aged' })} className={`tk tk-link${aged > 0 ? ' tk-below' : ''}`}>
+                  <p className="tk-l">Aged &gt; {AGED} days</p>
+                  <p className="tk-v">{aged}</p>
+                  <p className="tk-s">open bookings waiting more than 3 months</p>
+                </Link>
+              </div>
+            )
+          })()}
 
-      {!isAdvisor && saPerf.length ? <SaPerfChart rows={saPerf} month={monthName} model={model} /> : null}
+          <p className="rowlabel">Aging by model — all open bookings</p>
+          <table className="tbl age-grid">
+            <thead><tr><th>Model</th>{BUCKETS.map(([l]) => <th key={l}>{l} days</th>)}<th>Total</th><th>Supply</th></tr></thead>
+            <tbody>
+              {ageGroups.map(g => {
+                const sp = supply?.[g]
+                return (
+                  <tr key={g}>
+                    <td data-label="Model"><b>{g}</b></td>
+                    {BUCKETS.map(([l, f]) => {
+                      const n = ageCell(g, f)
+                      return <td key={l} data-label={`${l} days`} className={l === '90+' && n ? 'neg' : ''}>{n ? (l === '90+' ? <Link href={`/orders?model=${encodeURIComponent(g)}&f=aged`} className="neg">{n}</Link> : n) : <span className="muted">—</span>}</td>
+                    })}
+                    <td data-label="Total"><b>{withGroup.filter(o => o.group === g).length}</b></td>
+                    <td data-label="Supply" className="cap">
+                      {sp ? <>{sp.waiting} waiting · {sp.free} free + {sp.incoming} incoming{sp.short >= 3 ? <b className="neg"> · short ≈{sp.short}</b> : null}</> : '—'}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!isAdvisor && board.length ? (
+        <div className="tss-page">
+          <p className="rowlabel">SA bookings{model ? ` — ${model}` : ''} · click a name to show their bookings</p>
+          <OrderBoard entries={board} monthLabel={monthName} active={sa} aged={AGED} />
+        </div>
+      ) : null}
 
       {all.length === 0 ? (
         <div className="empty">
@@ -273,6 +422,12 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         <>
           <p className="rowlabel" style={{ marginTop: 28 }}>All open bookings — oldest first ({listed.length}{listed.length !== byDate.length ? ` of ${byDate.length}` : ''})</p>
           <OrderFilters models={modelOpts} codes={codeOpts} sas={saOpts} />
+          <div className="quick-f" role="group" aria-label="Quick filters">
+            <span className="cap">Needs action:</span>
+            {QUICK.map(([k, label]) => (
+              <Link key={k} href={qs({ f: quick === k ? null : k })} className={`qf${quick === k ? ' on' : ''}`}>{label} <b>{quickCount(k)}</b></Link>
+            ))}
+          </div>
           {listed.length ? render(listed) : <div className="empty">No open bookings match these filters.</div>}
         </>
       )}
