@@ -22,6 +22,7 @@ import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 import { getSituation } from '@/lib/situation'
+import { getFirmForecast } from '@/lib/firm-forecast'
 import SalesSituation from '@/app/_components/SalesSituation'
 import SaleBoard, { type SaleBoardEntry } from '@/app/_components/SaleBoard'
 import { saCommitments } from '@/lib/sa'
@@ -62,7 +63,9 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   const saleDate = (s: (typeof all)[number]) => s.reg_date ?? s.invoice_date ?? ''
   const month = monthParam === 'all' ? '' : monthParam ?? thisMonth
   const ytdRows = all.filter(s => saleDate(s).startsWith(year))
-  const ytd = ytdRows.length
+  // + cars with STM "JPJ Reg" = Y that aren't in the Sales Register yet (registered today; lib/jpj.ts).
+  const jpjExtra = showSituation ? situation?.jpjToday ?? 0 : 0
+  const ytd = ytdRows.length + jpjExtra
   const mtd = all.filter(s => saleDate(s).startsWith(thisMonth)).length
   const financed = all.filter(s => s.financed).length
   const awaiting = all.filter(s => s.disbursement === 'awaiting' || s.disbursement === 'submitted').length
@@ -134,9 +137,13 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   }
   const regMtd = all.filter(s => (s.reg_date ?? '').startsWith(thisMonth))
   const fromLeads = regMtd.filter(s => saleLead(s as any).status === 'ok').length
-  const fcThis = forecastList.filter(c => tgtState(c.rco_no) === 'this').length
-  const fcLater = forecastList.filter(c => ['later', 'past'].includes(tgtState(c.rco_no))).length
-  const fcNone = forecastList.filter(c => tgtState(c.rco_no) === 'none').length
+  // Firm = owner's Tagged / Registered status on the Orders tab, or a target reg date this month (lib/firm-forecast).
+  const firmFc = showSituation ? await getFirmForecast(thisMonth, forecastList) : null
+  const fcThis = firmFc?.firm.length ?? 0
+  const fcLater = firmFc?.later.length ?? 0
+  const fcNone = firmFc?.unknown.length ?? 0
+  const firmRco = new Set((firmFc?.firm ?? []).map(f => f.rco_no.toUpperCase()))
+  const unknownRco = new Set((firmFc?.unknown ?? []).map(f => f.rco_no.toUpperCase()))
 
   // ── SA sales board ──
   const comingBy = new Map<string, number>()
@@ -145,8 +152,8 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   for (const c of situation?.forecastList ?? []) {
     const n = adv.short(c.advisor_name)
     comingBy.set(n, (comingBy.get(n) ?? 0) + 1)
-    if (tgtState(c.rco_no) === 'this') datedBy.set(n, (datedBy.get(n) ?? 0) + 1)
-    if (tgtState(c.rco_no) === 'none') noDateBy.set(n, (noDateBy.get(n) ?? 0) + 1)
+    if (firmRco.has(c.rco_no.toUpperCase())) datedBy.set(n, (datedBy.get(n) ?? 0) + 1)
+    if (unknownRco.has(c.rco_no.toUpperCase())) noDateBy.set(n, (noDateBy.get(n) ?? 0) + 1)
   }
   const board: SaleBoardEntry[] = (commits?.rows ?? [])
     .filter(r => r.short && r.short.toUpperCase() !== 'OFFICE' && (r.salesYtd > 0 || r.salesMtd > 0 || r.commitMtd != null || comingBy.has(r.short)))
@@ -198,10 +205,10 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
                   <p className={`tk-s${fromLeads < sold ? ' neg' : ''}`}>{fromLeads} of {sold} sales came through the lead process</p>
                 </div>
                 <div className={`tk${fcNone ? ' tk-below' : ''}`}>
-                  <p className="tk-l">Forecast — target reg dates</p>
+                  <p className="tk-l">Forecast — firm this month</p>
                   <p className="tk-v">{firm}<small> firm</small></p>
-                  <p className="tk-s">{sold} registered + {fcThis} with a {monthLabel} target reg date · {fcLater} later</p>
-                  <p className="tk-s">{fcNone ? <span className="neg">{fcNone} car{fcNone === 1 ? '' : 's'} with no target reg date</span> : 'every tagged car has a date'} · up to {fc ?? '—'} if all {forecastList.length} on the way register</p>
+                  <p className="tk-s">{sold} registered{situation?.jpjToday ? ` (incl. ${situation.jpjToday} JPJ Reg today)` : ''} + {firmFc?.tagged ?? 0} Tagged + {firmFc?.registered ?? 0} marked Registered + {firmFc?.dated ?? 0} with a {monthLabel} target reg date{fcLater ? ` · ${fcLater} later` : ''}</p>
+                  <p className="tk-s">{fcNone ? <span className="neg">{fcNone} car{fcNone === 1 ? '' : 's'} with no status or target reg date</span> : 'every car on the way has a status or date'} · up to {fc ?? '—'} if all {forecastList.length} on the way register</p>
                 </div>
                 <div className={`tk${hiewaM != null && firm < hiewaM ? ' tk-below' : ''}`}>
                   <p className="tk-l">Forecast vs Hiewa Target</p>

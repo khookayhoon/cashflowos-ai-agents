@@ -115,7 +115,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           { k: 'Leads', v: p.leads, t: p.leadsNeeded, href: '/leads', sub: `${pc(p.leads, p.leadsNeeded)} of leads needed` },
           { k: 'Test drives', v: p.testDrives, t: null, href: '/leads?f=td', sub: `${conv(p.testDrives, p.leads)} of leads` },
           { k: 'Orders', v: p.orders, t: p.orderHiewa, href: '/orders', sub: `${pc(p.orders, p.orderHiewa)} of Hiewa${p.orderToyota ? ` · ${pc(p.orders, p.orderToyota)} of Toyota ${p.orderToyota}` : ''}` },
-          { k: 'Sales (firm)', v: p.firm, t: p.salesHiewa, href: '/sales', sub: `${p.registered} registered + ${p.firm - p.registered} with a target reg date${p.noDate ? ` · ${p.noDate} no date` : ''}` },
+          { k: 'Sales (firm)', v: p.firm, t: p.salesHiewa, href: '/sales', sub: `${p.registered} registered + ${p.firm - p.registered} tagged / dated${p.noDate ? ` · ${p.noDate} no status or date` : ''}` },
         ]
         return (
           <div className="tss-page">

@@ -1,6 +1,7 @@
 import 'server-only'
 import { supabase } from './supabase'
 import { getModelGroupMap } from './models'
+import { getJpjRegistered } from './jpj'
 import { groupOf, isModelGroup, MODEL_GROUPS, type ModelGroup } from './model-defs'
 
 // Sales tab › "Current situation" — the owner's month sheet, built live from the exports.
@@ -35,6 +36,7 @@ export type Situation = {
   forecastPct: number | null
   taggedToCome: number          // open bookings with a car linked (forecast minus sales)
   forecastList: ForecastCar[]
+  jpjToday: number // of `sales`: JPJ-registered in STM, not in the Sales Register yet
   orphanTags: number            // cars tagged to a booking number not in STM
   rows: SituationRow[]
   total: SituationRow
@@ -82,6 +84,9 @@ export async function getSituation(): Promise<Situation> {
     supabase.from('model_targets').select('model_group,order_target').eq('year', y).eq('month', m),
     supabase.from('stock_tags').select('rco_no,chassis_no').eq('kind', 'order'),
   ])
+  // STM "JPJ Reg" = Y but not in the Sales Register yet → registered today (lib/jpj.ts).
+  const jpj = await getJpjRegistered().catch(() => [])
+  for (const j of jpj) sales.push({ chassis_no: j.chassis_no ?? `JPJ:${j.rco_no}`, model_code: j.model_code, rco_no: j.rco_no, rco_date: j.rco_date })
 
   const groups: (ModelGroup | 'Unknown')[] = [...MODEL_GROUPS, 'Unknown']
   const blank = (g: SituationRow['group']): SituationRow => ({ group: g, cf: 0, cfSold: 0, cfCancelled: 0, cfLeft: 0, mtdTarget: null, mtd: 0, mtdPct: null, mtdSold: 0, mtdCancelled: 0, mtdLeft: 0, sold: 0, forecast: 0 })
@@ -182,6 +187,7 @@ export async function getSituation(): Promise<Situation> {
     month,
     salesTarget,
     sales: sales.length,
+    jpjToday: jpj.length,
     achPct: pct(sales.length, salesTarget),
     forecast,
     forecastGap: salesTarget != null ? forecast - salesTarget : null,

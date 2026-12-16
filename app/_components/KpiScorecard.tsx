@@ -90,7 +90,7 @@ export default function KpiScorecard({ cards, month, canEdit, tss, sales, firm }
                 <p className="kpi-foot">No {MONTHS[month - 1]} target in the Targets &amp; Commitments sheet</p>
               )}
               {firm ? (
-                <p className="kpi-foot">Firm forecast: <b>{n(firm.firm)}</b> ({n(firm.registered)} registered + {n(firm.firm - firm.registered)} with a target reg date){firm.noDate ? <> · <span className="neg">{n(firm.noDate)} car{firm.noDate === 1 ? '' : 's'} no target reg date</span></> : null}</p>
+                <p className="kpi-foot">Firm forecast: <b>{n(firm.firm)}</b> ({n(firm.registered)} registered + {n(firm.firm - firm.registered)} tagged / dated on the Orders tab){firm.noDate ? <> · <span className="neg">{n(firm.noDate)} car{firm.noDate === 1 ? '' : 's'} with no status or target reg date</span></> : null}</p>
               ) : (
                 <p className="kpi-foot">Orders in hand: <b>{n(sales.openOrders)}</b> bookings · <b>{n(sales.matchedOrders)}</b> with a car matched</p>
               )}

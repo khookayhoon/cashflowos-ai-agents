@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import { getRecords, type Rec } from './records'
 import { getAdvisors } from './advisors'
 import { getSituation, type Situation } from './situation'
+import { getFirmForecast } from './firm-forecast'
 import { getStockList } from './dealer/stock-list'
 import { getVariantClearance, type VariantRow } from './dealer/stock-variants'
 import { leadPlan, OUTLET_ACTIVITY_RULE, toActivity } from './activities'
@@ -40,7 +41,7 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
   const [records, adv, situation, stock, outlet, cancelled, reasons, stockReq] = await Promise.all([
     getRecords(),
     getAdvisors(),
-    getSituation().catch(() => null as Situation | null),
+    getSituation().catch(e => { console.error('[KKH] dash situation:', e); return null as Situation | null }),
     getStockList(user).catch(() => null),
     supabase.from('outlet_targets').select('*').eq('year', y).eq('month', m).maybeSingle().then(r => r.data as any, () => null),
     supabase.from('dealer_orders').select('rco_no').eq('closed_reason', 'cancelled').gte('closed_at', `${month}-01`).lt('closed_at', next).then(r => r.data ?? []),
@@ -67,16 +68,9 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
   }
   const pctOk = (xs: { ok: boolean }[]) => (xs.length ? Math.round((xs.filter(x => x.ok).length / xs.length) * 100) : null)
 
-  // Target registration dates for the cars on the way → firm forecast.
-  const forecast = situation?.forecastList ?? []
-  const tgt = new Map<string, string>()
-  const rcos = forecast.map(c => c.rco_no.toUpperCase())
-  for (let i = 0; i < rcos.length; i += 200) {
-    const { data } = await supabase.from('order_inputs').select('rco_no,tgt_reg_date').in('rco_no', rcos.slice(i, i + 200))
-    for (const r of data ?? []) if (r.tgt_reg_date) tgt.set(String(r.rco_no).toUpperCase(), String(r.tgt_reg_date))
-  }
-  const dated = forecast.filter(c => (tgt.get(c.rco_no.toUpperCase()) ?? '').startsWith(month))
-  const noDate = forecast.filter(c => !tgt.get(c.rco_no.toUpperCase()))
+  // Firm forecast: owner's Tagged / Registered status on the Orders tab, or a target reg date this month.
+  const firmFc = await getFirmForecast(month, situation?.forecastList ?? [])
+  const noDate = firmFc.unknown
 
   const acts = records.filter(r => r.category === 'activity').map(toActivity)
     .filter(a => a.status !== 'cancelled' && !!a.date && (a.date.slice(0, 7) === month || (!!a.end && a.date.slice(0, 7) <= month && a.end.slice(0, 7) >= month)))
@@ -128,7 +122,7 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
       activities: acts.length, activityTarget,
       leads: mtd.length, leadsNeeded: plan.leadsNeeded, testDrives: mtd.filter(reachedTestDrive).length,
       orders: situation?.total.mtd ?? 0, orderHiewa: outlet?.orders != null ? Number(outlet.orders) : null, orderToyota: outlet?.toyota_orders != null ? Number(outlet.toyota_orders) : null,
-      firm: (situation?.sales ?? 0) + dated.length, salesHiewa: outlet?.sales != null ? Number(outlet.sales) : null, registered: situation?.sales ?? 0, noDate: noDate.length,
+      firm: (situation?.sales ?? 0) + firmFc.firm.length, salesHiewa: outlet?.sales != null ? Number(outlet.sales) : null, registered: situation?.sales ?? 0, noDate: noDate.length,
       leadFirstPct: pctOk(checks), completeness: avg(leads.filter(open).map(completeness)),
     },
     slowest,

@@ -1,6 +1,7 @@
 import 'server-only'
 import { supabase } from './supabase'
 import { getAdvisors } from './advisors'
+import { getJpjRegistered } from './jpj'
 
 // Each active advisor's commitment (Targets & Commitments › SA) vs actual sales
 // and bookings, plus productivity vs the Master Reference target. The house
@@ -37,6 +38,8 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
     sales.push(...(data as any[]))
     if (data.length < 1000) break
   }
+  // STM "JPJ Reg" = Y, not in the Sales Register yet → registered today.
+  for (const j of await getJpjRegistered().catch(() => [])) sales.push({ advisor_code: null, advisor_name: j.advisor_name, reg_date: j.reg_date })
   const [{ data: orders }, { data: targets }, { data: open }] = await Promise.all([
     supabase.from('dealer_orders').select('advisor_name,rco_date').eq('active', true).gte('rco_date', monthStart),
     supabase.from('sa_targets').select('month,short_name,sales_target,order_commit').eq('year', year).lte('month', month),

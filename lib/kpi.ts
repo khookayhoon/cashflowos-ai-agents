@@ -2,6 +2,7 @@ import 'server-only'
 import { supabase } from './supabase'
 import { KPIS, type KpiDef } from './kpi-defs'
 import { getSsiSummary } from './ssi'
+import { getJpjRegistered } from './jpj'
 
 // Builds the Dashboard KPI scorecard for a year (Malaysia time, up to this month).
 
@@ -37,6 +38,8 @@ async function ytdVehicleSales(year: number, month: number): Promise<number[]> {
     for (const r of data) if (r.reg_date) out[Number(String(r.reg_date).slice(5, 7)) - 1]++
     if (data.length < 1000) break
   }
+  // STM "JPJ Reg" = Y, not in the Sales Register yet → registered today.
+  if (year === nowMY().year) for (const j of await getJpjRegistered().catch(() => [])) out[Number(j.reg_date.slice(5, 7)) - 1]++
   return out.slice(0, month)
 }
 

@@ -53,8 +53,14 @@ export async function modelBreakdown(advisorName?: string | null): Promise<Model
     }
     if (data.length < 1000) break
   }
-  const { data: orders } = await byAdv(supabase.from('dealer_orders').select('model_code,rco_date').eq('active', true))
+  // STM "JPJ Reg" = Y, not in the Sales Register yet → registered today (and no longer an open order).
+  const { getJpjRegistered } = await import('./jpj')
+  const jpj = await getJpjRegistered(advisorName).catch(() => [])
+  for (const j of jpj) { const r = rows.get(groupOf(map, j.model_code))!; r.salesYtd++; r.salesMtd++ }
+  const jpjRco = new Set(jpj.map(j => j.rco_no))
+  const { data: orders } = await byAdv(supabase.from('dealer_orders').select('rco_no,model_code,rco_date').eq('active', true))
   for (const o of (orders ?? []) as any[]) {
+    if (jpjRco.has(o.rco_no)) continue
     const r = rows.get(groupOf(map, o.model_code))!
     if (o.rco_date && o.rco_date >= start) r.ordersMtd++
     else r.ordersOutstanding++
