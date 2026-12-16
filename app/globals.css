@@ -825,3 +825,16 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .proc-v { font-size: 26px; font-weight: 700; line-height: 1.1; }
 .proc-v small { font-size: .55em; color: var(--t-dark-grey); }
 .proc-s { font-size: 12px; color: var(--t-dark-grey); }
+
+/* Disbursement */
+.disb-tbl td { white-space: normal; vertical-align: top; }
+.disb-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; min-width: 330px; font-size: 12px; }
+.disb-steps label { display: flex; flex-direction: column; gap: 2px; color: var(--t-dark-grey); }
+.disb-steps input[type=date] { font: inherit; font-size: 12.5px; padding: 4px 6px; border: 1px solid var(--t-light-grey); border-radius: 6px; }
+.disb-steps fieldset { grid-column: 1 / -1; border: 1px solid var(--t-light-grey); border-radius: 6px; padding: 4px 8px; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.disb-steps legend { font-size: 11.5px; padding: 0 4px; }
+.disb-steps label.chk { flex-direction: row; align-items: center; gap: 4px; color: var(--ink); }
+.disb-btns { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.disb-ro { font-size: 12.5px; color: var(--t-dark-grey); }
+.dt-sub.timer { font-weight: 600; }
+.receipt-in { width: 190px; padding: 4px 6px; border: 1px solid var(--t-light-grey); border-radius: 6px; font: inherit; font-size: 12.5px; }

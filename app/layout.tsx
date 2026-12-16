@@ -42,6 +42,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const sosWaiting = user.role === 'owner' || user.role === 'manager'
     ? ((await supabase.from('records').select('id', { count: 'exact', head: true }).eq('category', 'sos').neq('status', 'answered')).count ?? 0)
     : 0
+  const slipsWaiting = ['owner', 'manager', 'admin'].includes(user.role)
+    ? ((await supabase.from('payment_proofs').select('id', { count: 'exact', head: true }).eq('status', 'submitted')).count ?? 0)
+    : 0
   const stockReqWaiting = user.role === 'owner' || user.role === 'manager'
     ? ((await supabase.from('records').select('id', { count: 'exact', head: true }).eq('category', 'stock_req').eq('status', 'requested')).count ?? 0)
     : 0
@@ -53,7 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <aside className="side">
             <div className="brand"><img className="logo" src="/icons/logo.svg" alt="" aria-hidden="true" /> KKH OS</div>
             <UserPanel name={user.name} email={user.email} role={user.role} />
-            <Nav role={user.role} pendingCount={pending} badges={{ '/leads': sosWaiting, '/stock': stockReqWaiting }} />
+            <Nav role={user.role} pendingCount={pending} badges={{ '/leads': sosWaiting, '/stock': stockReqWaiting, '/cash-in': slipsWaiting }} />
           </aside>
           <main className="main"><ConnStatus />{children}</main>
         </div>

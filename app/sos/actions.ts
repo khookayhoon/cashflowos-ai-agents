@@ -71,5 +71,6 @@ export async function linkTelegram(chatId: string): Promise<SosResult> {
   const { error } = await supabase.from('records').upsert({ sync_key: `tg:${user.email.toLowerCase()}`, category: 'tg_link', title: user.name ?? user.email, status: 'active', amount: 0, meta: { chat_id: id, email: user.email } }, { onConflict: 'sync_key' })
   if (error) return { ok: false, message: 'Could not save: ' + error.message }
   revalidatePath('/leads')
-  return { ok: true, message: 'Telegram linked — SOS replies will come to you there too.' }
+  revalidatePath('/cash-in')
+  return { ok: true, message: 'Telegram linked — alerts will come to you there too.' }
 }

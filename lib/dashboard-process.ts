@@ -24,6 +24,7 @@ export type DashProcess = {
     leadFirstPct: number | null; completeness: number | null
   }
   slowest: Record<string, VariantRow>
+  disb: { waitingRm: number; waitingCars: number; overdue: number; notSubmitted: number }
   bySa: Record<string, { leads: number; leadTarget: number | null; overdue: number; leadFirstPct: number | null; completeness: number | null; sos: number; noDate: number }>
 }
 
@@ -103,7 +104,19 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
     }
   }
 
+  // Disbursement (bank money waiting) — same rules as the Disbursement tab.
+  const steps = new Map(records.filter(r => r.category === 'disb').map(r => [String(r.meta?.chassis), r.meta ?? {}]))
+  const bankWait = records.filter(r => r.category === 'cash_in' && r.meta?.kind === 'bank_disbursement' && (r.status || '').toLowerCase() === 'waiting')
+  const days = (a: string) => Math.round((Date.parse(today) - Date.parse(a)) / 86400_000)
+  const disb = {
+    waitingRm: bankWait.reduce((n, r) => n + Number(r.amount || 0), 0),
+    waitingCars: bankWait.length,
+    overdue: bankWait.filter(r => { const st = steps.get(String(r.meta?.chassis)); return st?.submitted_on && days(st.submitted_on) > 7 }).length,
+    notSubmitted: bankWait.filter(r => !steps.get(String(r.meta?.chassis))?.submitted_on).length,
+  }
+
   return {
+    disb,
     attention: {
       sos: sos.filter(c => c.status !== 'answered').length,
       stockReq: stockReq,

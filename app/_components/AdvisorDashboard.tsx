@@ -139,6 +139,35 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
       <h1 className="ph">My Dashboard</h1>
       <p className="cap">Hi {user.name.split(' ')[0]} — your month, your pipeline, and what to do today.</p>
 
+      {/* ⏱ Bank follow-up timers — financed cars delivered but not yet disbursed (owner, 16 Dec 2026) */}
+      {(() => {
+        const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+        const steps = new Map(records.filter(r => r.category === 'disb').map(r => [String(r.meta?.chassis), r.meta ?? {}]))
+        const mine = records.filter(r => r.category === 'cash_in' && r.meta?.kind === 'bank_disbursement' && (r.status || '').toLowerCase() === 'waiting' && adv.short(r.meta?.advisor) === me)
+        const items = mine.map(r => {
+          const st: any = steps.get(String(r.meta?.chassis)) ?? {}
+          const days = st.delivered_on && !st.no_timer ? Math.round((Date.parse(today) - Date.parse(st.delivered_on)) / 86400_000) : null
+          return { r, st, days }
+        })
+        const timed = items.filter(x => x.days != null).sort((a, b) => (b.days ?? 0) - (a.days ?? 0))
+        const notDelivered = items.filter(x => !x.st.delivered_on && !x.st.no_timer).length
+        if (!timed.length && !notDelivered) return null
+        return (
+          <div className={`banner ${timed.some(x => (x.days ?? 0) > 7) ? 'warn' : 'info'} sos-notice`}>
+            <b>⏱ Bank follow-ups</b>
+            <ul>
+              {timed.map(x => (
+                <li key={x.r.id}>
+                  <b>{x.r.meta?.customer}</b> ({x.r.meta?.bank ?? 'bank'}) — <b className={(x.days ?? 0) > 7 ? 'neg' : ''}>day {x.days}</b> since delivery · {x.st.submitted_on ? 'documents submitted — get the disbursement slip from the bank officer and upload it' : 'submit the documents to the bank'}
+                </li>
+              ))}
+              {notDelivered ? <li>{notDelivered} financed car{notDelivered === 1 ? '' : 's'} without a delivery date yet — key it in to start the timer.</li> : null}
+            </ul>
+            <a href="/cash-in">Open Disbursement</a>
+          </div>
+        )
+      })()}
+
       {/* 🆘 SOS updates from management (last 14 days) */}
       {(() => {
         const since = new Date(Date.now() - 14 * 86400_000).toISOString()

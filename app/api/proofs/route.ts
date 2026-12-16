@@ -5,6 +5,8 @@ import { supabase, supabaseLong } from '@/lib/supabase'
 import { can } from '@/lib/roles'
 import { PROOF_KINDS, PROOF_LABEL, type ProofKind } from '@/lib/dealer/types'
 import { advisorOwns } from '@/lib/dealer/data'
+import { telegramFor, escHtml } from '@/lib/sos'
+import { sendMessage } from '@/lib/telegram'
 
 // Upload a payment proof (photo / PDF) for a sale (chassis) or booking (RCO).
 // Advisors may only upload for their own cars — checked here against the database.
@@ -98,5 +100,16 @@ export async function POST(req: Request) {
   }
 
   await logActivity(user, 'proof_uploaded', { kind, amount, chassis_no, rco_no })
+  // Disbursement slip → tell Admin to check the bank account and issue the receipt (owner, 16 Dec 2026).
+  if (kind === 'bank_disbursement') {
+    try {
+      const { data: admins } = await supabase.from('app_users').select('email').eq('role', 'admin').neq('status', 'disabled')
+      const { data: sale } = chassis_no ? await supabase.from('dealer_sales').select('customer_name,bank_code,reg_no').eq('chassis_no', chassis_no).maybeSingle() : { data: null }
+      const text = `🏦 <b>Disbursement slip uploaded</b> by ${escHtml(user.name ?? '')}
+${escHtml(String(sale?.customer_name ?? chassis_no ?? ''))} · ${escHtml(String(sale?.bank_code ?? ''))} · RM ${Number(amount).toLocaleString('en-MY')}
+Check the bank account, then verify it with the receipt number in KKH OS › Disbursement.`
+      for (const a of admins ?? []) { const chat = await telegramFor(a.email); if (chat) await sendMessage(chat, text) }
+    } catch (e: any) { console.warn('[KKH] admin notify failed:', e?.message) }
+  }
   return NextResponse.json({ ok: true, message: `${PROOF_LABEL[kind]} proof sent — it will be checked by Admin / Management.` })
 }

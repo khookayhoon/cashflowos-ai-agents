@@ -192,11 +192,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {/* The Money — Disbursement, FFS and one spare box are placeholders for the Owner's next build. */}
       <p className="rowlabel">The Money</p>
       <div className="kpi-grid">
-        <div className="kpi-card kpi-soon">
-          <p className="kpi-label">Disbursement</p>
-          <p className="kpi-soon-t">Coming soon</p>
-          <p className="kpi-foot">Bank money in / waiting</p>
-        </div>
+        {dash ? (
+          <Link href="/cash-in" className={`kpi-card kpi-link ${dash.disb.overdue ? 'behind' : 'ahead'}`}>
+            <p className="kpi-label">Disbursement</p>
+            <div className="kpi-main"><span className="kpi-pct">{rm(dash.disb.waitingRm)}</span></div>
+            <p className="kpi-line">waiting on banks · {dash.disb.waitingCars} cars</p>
+            <p className="kpi-foot">{dash.disb.notSubmitted} docs not submitted{dash.disb.overdue ? ` · ${dash.disb.overdue} bank overdue` : ''}</p>
+          </Link>
+        ) : (
+          <div className="kpi-card kpi-soon"><p className="kpi-label">Disbursement</p><p className="kpi-soon-t">—</p><p className="kpi-foot">Bank money in / waiting</p></div>
+        )}
         <div className="kpi-card kpi-soon">
           <p className="kpi-label">FFS carried</p>
           <p className="kpi-soon-t">Coming soon</p>

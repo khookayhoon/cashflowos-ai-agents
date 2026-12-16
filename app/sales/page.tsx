@@ -359,8 +359,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
                 <th>Reg no</th>
                 <th>Customer</th>
                 <th>Advisor</th>
-                <th>Bank</th>
-                <th>Disbursement</th>
+                <th>Loan / cash</th>
                 <th>Proofs</th>
               </tr>
             </thead>
@@ -381,10 +380,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
                   <td data-label="Reg no">{s.reg_no ?? '—'}</td>
                   <td data-label="Customer">{s.customer_name ?? '—'}</td>
                   <td data-label="Advisor">{adv.short(s.advisor_name, s.advisor_code)}</td>
-                  <td data-label="Bank">{s.financed ? s.bank_code ?? 'Loan' : 'Cash'}</td>
-                  <td data-label="Disbursement">
-                    <span className={`pill ${PILL[s.disbursement]}`}>{DISBURSEMENT_LABEL[s.disbursement]}</span>
-                  </td>
+                  <td data-label="Loan / cash">{s.financed ? <Link href="/cash-in">{s.bank_code ?? 'Loan'}<span className="dt-sub">{DISBURSEMENT_LABEL[s.disbursement]}</span></Link> : 'Cash'}</td>
                   <td data-label="Proofs">
                     <div className="dt-proofs">
                       <ProofLinks proofs={s.proofs} />

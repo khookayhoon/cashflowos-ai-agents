@@ -34,7 +34,7 @@ const OMEX: Role[] = ['owner', 'manager', 'executive', 'admin']
 // First path segment → roles allowed to open it.
 const PAGE_ACCESS: Record<string, Role[]> = {
   '/': ALL,
-  '/cash-in': OMEX,
+  '/cash-in': [...OMEX, 'advisor'], // Advisors: their own financed cars (steps, proofs; no money totals)
   '/cash-out': OME,
   '/sales': ALL,          // Advisors: own sales only
   '/orders': OMEA,        // Advisors: own orders only

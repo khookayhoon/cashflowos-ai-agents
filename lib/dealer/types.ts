@@ -155,7 +155,7 @@ export const PROOF_LABEL: Record<ProofKind, string> = {
   down_payment: 'Down payment',
   insurance_1st: 'Insurance (1st year)',
   insurance_renewal: 'Insurance renewal',
-  bank_disbursement: 'Bank disbursement',
+  bank_disbursement: 'Disbursement slip',
 }
 
 // Bank disbursements for cars invoiced BEFORE this date are treated as already

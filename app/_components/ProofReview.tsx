@@ -31,13 +31,15 @@ export function ProofLinks({ proofs }: { proofs: ProofRow[] }) {
   )
 }
 
-export default function ProofReview({ id }: { id: number }) {
+export default function ProofReview({ id, kind }: { id: number; kind?: string }) {
   const router = useRouter()
   const uid = useId()
   const [pending, start] = useTransition()
   const [done, setDone] = useState<ProofResult | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
+  const [receipt, setReceipt] = useState('')
+  const needsReceipt = kind === 'bank_disbursement'
 
   if (done?.ok) return <p className="decided">{done.message}</p>
 
@@ -77,8 +79,11 @@ export default function ProofReview({ id }: { id: number }) {
         </form>
       ) : (
         <div className="btnrow">
-          <button type="button" className="mini" disabled={pending} onClick={() => run(() => verifyProof(id))}>
-            {pending ? '…' : '✅ Verify'}
+          {needsReceipt ? (
+            <input className="receipt-in" value={receipt} onChange={e => setReceipt(e.target.value)} maxLength={40} placeholder="Receipt no. (after checking the bank)" aria-label="Receipt number" />
+          ) : null}
+          <button type="button" className="mini" disabled={pending || (needsReceipt && receipt.trim().length < 2)} onClick={() => run(() => verifyProof(id, receipt))}>
+            {pending ? '…' : needsReceipt ? '✅ Money in — verify' : '✅ Verify'}
           </button>
           <button type="button" className="mini danger" disabled={pending} onClick={() => setRejecting(true)}>
             ❌ Reject

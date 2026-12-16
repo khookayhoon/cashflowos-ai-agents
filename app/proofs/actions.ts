@@ -5,6 +5,8 @@
 // clicking at once can't both win). A verified BANK DISBURSEMENT marks the synced
 // Cash In row (sync_key 'bank:<chassis>') as paid. Booking fee / down payment /
 // insurance proofs never touch Cash In — the sync already records those amounts.
+import { notifyAdvisor, escHtml } from '@/lib/sos'
+import { getAdvisors } from '@/lib/advisors'
 import { revalidatePath } from 'next/cache'
 import { requireUser, logActivity } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
@@ -25,9 +27,13 @@ async function checker() {
   return user
 }
 
-export async function verifyProof(id: number): Promise<ProofResult> {
+export async function verifyProof(id: number, receiptNo?: string): Promise<ProofResult> {
   const user = await checker()
   if (!Number.isInteger(id) || id <= 0) return { ok: false, message: 'Unknown proof.' }
+  // Disbursement slips: Admin checks the bank account first, then verifies with the receipt number issued.
+  const receipt = String(receiptNo ?? '').trim().slice(0, 40)
+  const { data: kindRow } = await supabase.from('payment_proofs').select('kind').eq('id', id).maybeSingle()
+  if ((kindRow as any)?.kind === 'bank_disbursement' && receipt.length < 2) return { ok: false, message: 'Key in the receipt number you issued after seeing the money in the bank account.' }
 
   const { data, error } = await supabase
     .from('payment_proofs')
@@ -45,9 +51,19 @@ export async function verifyProof(id: number): Promise<ProofResult> {
     const key = 'bank:' + p.chassis_no
     const { data: rec } = await supabase.from('records').select('id,meta').eq('sync_key', key).maybeSingle()
     if (rec) {
-      const meta = { ...((rec as any).meta ?? {}), verified_proof_id: p.id, received_date: p.received_date }
+      const meta = { ...((rec as any).meta ?? {}), verified_proof_id: p.id, received_date: p.received_date, receipt_no: receipt || null, receipt_by: user.name }
       const { error: upErr } = await supabase.from('records').update({ status: 'paid', meta }).eq('id', (rec as any).id)
-      extra = upErr ? ' (Cash In row could not be updated — tell the Owner.)' : ' Cash In marked paid.'
+      extra = upErr ? ' (Cash In row could not be updated — tell the Owner.)' : ` Marked received${receipt ? ` · receipt ${receipt}` : ''}.`
+      // Keep the receipt on the car's steps record too (the sync rebuilds the bank row from proofs + this).
+      const { data: dr } = await supabase.from('records').select('meta,status').eq('sync_key', `disb:${p.chassis_no}`).maybeSingle()
+      await supabase.from('records').upsert({ sync_key: `disb:${p.chassis_no}`, category: 'disb', title: p.chassis_no, status: 'disbursed', amount: 0,
+        meta: { ...((dr as any)?.meta ?? { chassis: p.chassis_no, delivered_on: null, submitted_on: null, docs: {} }), chassis: p.chassis_no, receipt_no: receipt || null, receipt_by: user.name, received_date: p.received_date } }, { onConflict: 'sync_key' })
+      // Tell the SA the bank money is in.
+      try {
+        const adv = await getAdvisors()
+        const sa = adv.short((rec as any).meta?.advisor)
+        await notifyAdvisor(sa, `✅ Bank money received for <b>${escHtml(String((rec as any).meta?.customer ?? p.chassis_no))}</b> — RM ${Number(p.amount).toLocaleString('en-MY')}${receipt ? `, receipt ${escHtml(receipt)}` : ''}.`, n => adv.short(n))
+      } catch { /* never block the verify */ }
     } else {
       extra = ' (No matching Cash In row yet — it will show as received after the next sync.)'
     }

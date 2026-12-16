@@ -269,9 +269,21 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
 
       // All sales in the DB (not just this file) drive Cash In + Customers, so old years stay.
       const allSales = await selectAll<DealerSale>((a, b) => db.from('dealer_sales').select('*').range(a, b))
-      const proofs = await selectAll<{ chassis_no: string }>((a, b) =>
-        db.from('payment_proofs').select('chassis_no').eq('kind', 'bank_disbursement').eq('status', 'verified').range(a, b))
+      const proofs = await selectAll<{ id: number; chassis_no: string; received_date: string | null }>((a, b) =>
+        db.from('payment_proofs').select('id,chassis_no,received_date').eq('kind', 'bank_disbursement').eq('status', 'verified').order('id').range(a, b))
       const { cash, waiting } = salesToRecords(allSales, new Set(proofs.map(p => p.chassis_no)))
+      // Keep what the verify step recorded (proof id, received date, receipt no.) — the receipt lives on
+      // the car's disbursement-steps record ('disb:<chassis>'), which the sync never rewrites.
+      const proofBy = new Map(proofs.map(p => [p.chassis_no, p]))
+      const disb = await selectAll<{ meta: any }>((a, b) => db.from('records').select('meta').eq('category', 'disb').order('id').range(a, b))
+      const receiptBy = new Map(disb.map(d => [String(d.meta?.chassis), d.meta]))
+      for (const c of cash) {
+        if (c.meta.kind !== 'bank_disbursement') continue
+        const p = proofBy.get(c.meta.chassis)
+        if (!p) continue
+        const d = receiptBy.get(c.meta.chassis)
+        c.meta = { ...c.meta, verified_proof_id: p.id, received_date: p.received_date, receipt_no: d?.receipt_no ?? null, receipt_by: d?.receipt_by ?? null }
+      }
       await upsertAll(db, 'records', cash, 'sync_key')
       const customers = salesToCustomers(allSales)
       await upsertAll(db, 'records', customers, 'sync_key')
