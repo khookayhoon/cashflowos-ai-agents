@@ -20,9 +20,13 @@ export default function SalesSituation({ s, shortName }: { s: Situation; shortNa
 
   return (
     <section className="sit">
-      <div className="sit-tables">
-        <div className="sit-t">
-          <h3 className="sit-h">Convert to sales by model — registered in {label}, and cars on the way</h3>
+      <p className="rowlabel">Convert to sales by model · registered this month and cars on the way</p>
+      <div className="tss-page">
+        <section className="lb-card model-card">
+          <header className="lb-head">
+            <div className="lb-tabs"><span className="on lb-tab-static">BY MODEL</span></div>
+            <span className="lb-title">Convert to sales · {label}</span>
+          </header>
           <table className="tbl model-tbl">
             <thead><tr><th>Model</th><th>From C/F orders</th><th>From MTD orders</th><th>Σ registered</th><th>Ready stock</th><th>In transit</th><th>FDP / matched</th><th>Forecast</th></tr></thead>
             <tbody>
@@ -50,11 +54,12 @@ export default function SalesSituation({ s, shortName }: { s: Situation; shortNa
               </tr>
             </tbody>
           </table>
-        </div>
+          <p className="lb-note model-note">Sale = registered (JPJ reg date). Forecast = registered + open orders with a car linked (ready stock, in transit, FDP / matched), each order once.</p>
+        </section>
       </div>
-      <details className="sit-list">
+      <details className="sit-list fold">
         <summary>
-          <b>Forecast — {s.forecastList.length} open bookings with a car linked</b>
+          <b>Forecast — {s.forecastList.length} open orders with a car linked</b>
           <span className="dt-sub">{STATUS_ORDER.map(st => [st, s.forecastList.filter(c => c.status === st).length] as const).filter(([, n]) => n).map(([st, n]) => `${st} ${n}`).join(' · ') || 'none yet'}</span>
         </summary>
         {s.orphanTags ? <div className="banner warn">⚠️ {s.orphanTags} car{s.orphanTags > 1 ? 's are' : ' is'} tagged to a booking number that isn’t in the STM Outstanding export — check the booking or re-export STM.</div> : null}
@@ -77,7 +82,6 @@ export default function SalesSituation({ s, shortName }: { s: Situation; shortNa
           </table>
         ) : <p className="dt-none">No open booking has a car linked yet.</p>}
       </details>
-      <p className="sit-note">Sale = registered (JPJ reg date). Forecast = registered + open bookings with a car linked, each booking once.</p>
     </section>
   )
 }

@@ -716,3 +716,34 @@ a.sapc-col.on .sapc-bar { outline: 2px solid var(--t-red); }
 @media (max-width: 1100px) { .order-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .order-kpis .tk-v { white-space: nowrap; font-size: clamp(22px, 1.9vw, 36px); }
 .order-kpis .tk-v small { font-size: 0.55em; font-weight: 700; }
+
+/* Stock tab (desktop rework): compact list without sideways scroll, fold-open ledgers. */
+.stock-compact { width: 100%; table-layout: auto; }
+.stock-compact td, .stock-compact th { white-space: normal; font-size: 13px; vertical-align: top; }
+.stock-compact td[data-label="Chassis"], .stock-compact td[data-label="Days in stock"], .stock-compact td[data-label="Seq #"] { white-space: nowrap; }
+.stock-compact td.dt-dates span { display: block; white-space: nowrap; font-size: 12px; color: var(--t-dark-grey); }
+.stock-compact .from-other { font-weight: 700; color: var(--t-red); }
+.stock-model td, .stock-model th { white-space: nowrap; }
+.acct-box { background: var(--t-white); border: 1px solid var(--t-grey); border-radius: var(--r-13); padding: 12px 16px; margin-top: 16px; }
+details.fold { background: var(--t-white); border: 1px solid var(--t-grey); border-radius: var(--r-13); padding: 12px 16px; margin-top: 14px; }
+details.fold > summary { cursor: pointer; font-size: 15px; }
+details.fold[open] > summary { margin-bottom: 12px; }
+.stock-compact td[data-label="Type"] .dt-sub { white-space: nowrap; }
+.stock-model tr.grp th { border-bottom: 0; padding-bottom: 0; }
+.stock-model th.grp-h { text-align: center; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--t-black); border-bottom: 2px solid var(--t-black); }
+.stock-model .grp-total { background: #f4f4f4; }
+.stock-model .grp-split { border-left: 2px solid var(--t-black); }
+
+/* Stock › N / N+1 month tabs — same pill look as the leaderboard tabs (THIS MONTH / YTD). */
+.stock-tabs { display: inline-flex; gap: 2px; margin: 14px 0 16px; padding: 4px; border: 0; border-radius: 999px; background: var(--t-light-grey); flex-wrap: nowrap; }
+.stock-tabs a { padding: 8px 18px; border: 0; border-radius: 999px; margin: 0; background: none; color: var(--t-dark-grey); font: 700 13px Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; white-space: nowrap; }
+.stock-tabs a span { display: inline; margin-left: 6px; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: inherit; opacity: .75; }
+.stock-tabs a.on { background: var(--t-black); color: var(--t-white); border: 0; }
+.stock-tabs a:not(.on):hover { color: var(--t-black); }
+
+/* "By model" tables in the same rounded card as the leaderboards (header: black pill left, title right). */
+.tss-page .lb-tabs .lb-tab-static { font: 700 13px Arial, sans-serif; letter-spacing: .08em; padding: 7px 16px; border-radius: 999px; background: var(--t-black); color: var(--t-white); }
+.model-card .tbl { margin: 0; border: 0; box-shadow: none; }
+.model-card .model-note { margin: 10px 0 0; }
+.variant-tbl td.variant-act { white-space: normal; min-width: 260px; font-size: 13px; }
+.variant-tbl td.variant-act.neg { font-weight: 600; }

@@ -403,7 +403,12 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
             )
           })()}
 
-          <p className="rowlabel">Aging by model — all open bookings</p>
+          <p className="rowlabel">Aging by model · click a red number to show those orders</p>
+          <section className="lb-card model-card">
+          <header className="lb-head">
+            <div className="lb-tabs"><span className="on lb-tab-static">BY MODEL</span></div>
+            <span className="lb-title">Aging of open orders · {monthName} {now.getUTCFullYear()}</span>
+          </header>
           <table className="tbl age-grid">
             <thead><tr><th>Model</th>{BUCKETS.map(([l]) => <th key={l}>{l} days</th>)}<th>Total</th><th>Supply</th></tr></thead>
             <tbody>
@@ -440,6 +445,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
               })()}
             </tbody>
           </table>
+          </section>
         </div>
       )}
 

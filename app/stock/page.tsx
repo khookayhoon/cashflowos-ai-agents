@@ -15,7 +15,9 @@ import StockTagCell from '@/app/_components/StockTagCell'
 import StockPlanCell from '@/app/_components/StockPlanCell'
 import StockRolloverButton from '@/app/_components/StockRolloverButton'
 import { dmy } from '@/lib/fmt-date'
-import { isModelGroup, type ModelGroup } from '@/lib/model-defs'
+import { groupOf, isModelGroup, MODEL_GROUPS, type ModelGroup } from '@/lib/model-defs'
+import { getModelGroupMap } from '@/lib/models'
+import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,76 +35,117 @@ const planPill = (t: string) => (/^CF/.test(t) ? 'paid' : /SWAP|D2D/.test(t) ? '
 
 const isOut = (c: StockCar) => !c.export_rco && !!c.tag && c.tag.kind !== 'order'
 const isFfs = (c: StockCar) => !c.rco && !isOut(c)
+const AGED = 90
+const todayMY = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+// Days in stock: ready-stock cars only, counted from Toyota's outlet receipt date.
+const daysInStock = (c: StockCar, today = todayMY()) =>
+  c.type === 'STOCK' && c.receipt && c.receipt <= today ? Math.round((Date.parse(today) - Date.parse(c.receipt)) / 86400_000) : null
+const isAged = (c: StockCar) => (daysInStock(c) ?? 0) > AGED
+const onFloor = (c: StockCar) => c.type === 'STOCK'
+// Quick filters (?f=)
+const QUICK: Array<[string, string, (c: StockCar) => boolean]> = [
+  ['ffs', 'FFS', isFfs],
+  ['aged', `Aged > ${AGED} days`, isAged],
+  ['nochassis', 'No chassis yet', c => !c.chassis],
+  ['sheet', 'Only in your sheet', c => c.type === 'MANUAL'],
+]
 
 function CarTable({ rows, canTag, openBookings, outlets, allOutlets, short }: {
   rows: StockCar[]; canTag: boolean; openBookings: OpenBooking[]
   outlets: { code: string; name: string | null }[]; allOutlets: { code: string; name: string | null }[]; short: (n: string | null) => string
 }) {
   return (
-    <div className="tbl-scroll">
-      <table className="tbl stock-tbl">
-        <thead>
-          <tr>
-            <th>Type</th><th>Month</th><th>From</th><th>Model</th><th>Model Code</th><th>Colour</th><th>Opt Accy</th><th>Seq #</th>
-            <th>Chassis</th><th>Year</th><th>AP</th><th>DI</th><th>Receipt Date</th><th>RCO/Outlet</th><th>Customer Name</th><th>SA/Outlet</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(c => {
-            const out = isOut(c)
-            const options = canTag && !c.export_rco && !c.tag
-              ? openBookings.filter(b => matches(c, b)).map(b => ({ rco_no: b.rco_no, label: `${b.rco_no} · ${b.customer_name ?? '—'} · ${short(b.advisor_name)} · ${fmtDate(b.rco_date)}` }))
-              : []
-            return (
-              <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
-                <td data-label="Type" className={c.plan_source ? '' : 'plan-missing'}>
-                  {canTag && c.plan_source !== 'sheet'
-                    ? <StockPlanCell carKey={c.car_key} outlets={allOutlets} defaultMonth={c.month} current={c.plan_source === 'kkh' ? { type: c.plan_type, from: c.from_code, month: c.plan_month } : null} />
-                    : c.plan_source ? <span className={`pill ${planPill(shownType(c))}`} title={`Toyota: ${TYPE_LABEL[c.type]}${c.plan_source === 'kkh' ? ' · set in KKH OS' : ''}`}>{shownType(c)}</span>
-                    : <span className="muted" title={`New — Toyota: ${TYPE_LABEL[c.type]}`}>Not set</span>}
-                </td>
-                <td data-label="Month">{fmtYm(c.plan_month ?? c.month)}</td>
-                <td data-label="From" className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''} title={c.from_name ?? ''}>{c.from_code ?? '—'}</td>
-                <td data-label="Model"><b>{c.group}</b></td>
-                <td data-label="Model Code">{c.model_code ?? '—'}</td>
-                <td data-label="Colour">{c.colour ?? '—'}</td>
-                <td data-label="Opt Accy">{c.opt_accy ?? '—'}</td>
-                <td data-label="Seq #">{c.seq ?? '—'}</td>
-                <td data-label="Chassis">{c.chassis ?? <span className="muted">Not assigned yet</span>}</td>
-                <td data-label="Year">{c.year ?? '—'}</td>
-                <td data-label="AP">{fmtDate(c.ap)}</td>
-                <td data-label="DI">{fmtDate(c.di)}</td>
-                <td data-label="Receipt Date">{fmtDate(c.receipt)}</td>
-                <td data-label="RCO/Outlet">
-                  {c.export_rco ? <span title="From Toyota's export">{c.export_rco}</span>
-                    : canTag ? <StockTagCell carKey={c.car_key} options={options} outlets={outlets} current={c.tag ? { kind: c.tag.kind, rco_no: c.tag.rco_no, outlet: c.tag.outlet, note: c.tag.note } : null} />
-                    : c.tag ? (c.tag.kind === 'order' ? <span className="pill pending">{c.tag.rco_no} · KKH</span> : <span className="pill rejected">{c.outlet_code} · {c.tag.kind === 'swap_out' ? 'Swap out' : 'D2D out'}</span>)
-                    : <span className="muted">—</span>}
-                  {c.warning ? <span className="dt-sub warn-txt">⚠️ {c.warning}</span> : null}
-                </td>
-                {out ? <td data-label="Customer Name">-</td>
-                  : isFfs(c) ? <td data-label="Customer Name" className="ffs">FFS</td>
-                  : <td data-label="Customer Name">{c.customer ?? <span className="muted">Tagged</span>}</td>}
-                <td data-label="SA/Outlet">{out ? (c.outlet_name ?? c.outlet_code ?? '—') : c.rco ? short(c.sa) : '—'}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+    <table className="tbl stock-tbl stock-compact">
+      <thead>
+        <tr>
+          <th>Type</th><th>Car</th><th>Colour</th><th>Seq #</th><th>Chassis</th><th>Days in stock</th><th>Dates</th><th>RCO / Tag</th><th>Customer</th><th>SA</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(c => {
+          const out = isOut(c)
+          const options = canTag && !c.export_rco && !c.tag
+            ? openBookings.filter(b => matches(c, b)).map(b => ({ rco_no: b.rco_no, label: `${b.rco_no} · ${b.customer_name ?? '—'} · ${short(b.advisor_name)} · ${fmtDate(b.rco_date)}` }))
+            : []
+          const days = daysInStock(c)
+          return (
+            <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
+              <td data-label="Type" className={c.plan_source ? '' : 'plan-missing'}>
+                {canTag && c.plan_source !== 'sheet'
+                  ? <StockPlanCell carKey={c.car_key} outlets={allOutlets} defaultMonth={c.month} current={c.plan_source === 'kkh' ? { type: c.plan_type, from: c.from_code, month: c.plan_month } : null} />
+                  : c.plan_source ? <span className={`pill ${planPill(shownType(c))}`} title={`Toyota: ${TYPE_LABEL[c.type]}${c.plan_source === 'kkh' ? ' · set in KKH OS' : ''}`}>{shownType(c)}</span>
+                  : <span className="muted" title={`New — Toyota: ${TYPE_LABEL[c.type]}`}>Not set</span>}
+                <span className="dt-sub">{fmtYm(c.plan_month ?? c.month)} · from <span className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''} title={c.from_name ?? ''}>{c.from_code ?? '—'}</span></span>
+              </td>
+              <td data-label="Car">
+                {c.group === 'Unknown' && !c.model_code
+                  ? <span className="warn-txt">Model code missing in FDP N sheet</span>
+                  : <><b>{c.group}</b><span className="dt-sub">{c.model_code ?? '—'}</span></>}
+              </td>
+              <td data-label="Colour">{c.colour ?? '—'}{c.opt_accy ? <span className="dt-sub">Accy {c.opt_accy}</span> : null}</td>
+              <td data-label="Seq #">{c.seq ?? '—'}</td>
+              <td data-label="Chassis">{c.chassis ?? <span className="muted">Not assigned yet</span>}</td>
+              <td data-label="Days in stock">{days == null ? <span className="muted">—</span> : <span className={days > AGED ? 'neg' : ''}><b>{days}</b> days</span>}</td>
+              <td data-label="Dates" className="dt-dates">
+                {c.ap ? <span>AP {fmtDate(c.ap)}</span> : null}
+                {c.di ? <span>DI {fmtDate(c.di)}</span> : null}
+                {c.receipt ? <span>{c.type === 'STOCK' ? 'Received' : 'Receipt'} {fmtDate(c.receipt)}</span> : null}
+                {!c.ap && !c.di && !c.receipt ? <span className="muted">—</span> : null}
+              </td>
+              <td data-label="RCO / Tag">
+                {c.export_rco ? <span title="From Toyota's export">{c.export_rco}</span>
+                  : canTag ? <StockTagCell carKey={c.car_key} options={options} outlets={outlets} current={c.tag ? { kind: c.tag.kind, rco_no: c.tag.rco_no, outlet: c.tag.outlet, note: c.tag.note } : null} />
+                  : c.tag ? (c.tag.kind === 'order' ? <span className="pill pending">{c.tag.rco_no} · KKH</span> : <span className="pill rejected">{c.outlet_code} · {c.tag.kind === 'swap_out' ? 'Swap out' : 'D2D out'}</span>)
+                  : <span className="muted">—</span>}
+                {c.warning ? <span className="dt-sub warn-txt">⚠️ {c.warning}</span> : null}
+              </td>
+              {out ? <td data-label="Customer">-</td>
+                : isFfs(c) ? <td data-label="Customer" className="ffs">FFS</td>
+                : <td data-label="Customer">{c.customer ?? <span className="muted">Tagged</span>}</td>}
+              <td data-label="SA">{out ? (c.outlet_name ?? c.outlet_code ?? '—') : c.rco ? short(c.sa) : '—'}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
   )
 }
 
-export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string; model?: string; fdp?: string }> }) {
+export default async function Stock({ searchParams }: { searchParams: Promise<{ type?: string; tag?: string; model?: string; fdp?: string; f?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
   const sp = await searchParams
   const type = typeof sp.type === 'string' ? sp.type.slice(0, 20) : ''
   const tag = ['free', 'tagged', 'out'].includes(sp.tag ?? '') ? (sp.tag as string) : ''
   const model: ModelGroup | null = isModelGroup(sp.model) ? sp.model : null
   const tab: 'n' | 'n1' = sp.fdp === 'n1' ? 'n1' : 'n'
+  const quick = QUICK.find(([k]) => k === sp.f)?.[0] ?? ''
   const canTag = user.role === 'owner' || user.role === 'manager'
 
   const [{ cars: nCars, nextCars: n1Cars, openBookings, outlets, allOutlets, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }, adv] = await Promise.all([getStockList(user), getAdvisors()])
+  const groupMap = await getModelGroupMap()
+  // Sales (registered) in the last 90 days by model code — the selling rate for "days to clear".
+  const since90 = new Date(Date.now() + 8 * 3600_000 - 90 * 86400_000).toISOString().slice(0, 10)
+  // Counted per variant family = model code without its last letter, so a new version of the same
+  // variant (e.g. Yaris NSP151R-BHXGKE2D → …2F) keeps the earlier version's selling rate.
+  const family = (code: string) => code.trim().toUpperCase().slice(0, -1)
+  // Sales in three 30-day windows: [0] last 30 days, [1] days 31–60, [2] days 61–90 (by reg date).
+  const sold90 = new Map<string, [number, number, number]>()
+  const sold90Exact = new Map<string, number>()
+  const todayMs = Date.parse(todayMY())
+  for (let a = 0; ; a += 1000) {
+    const { data } = await supabase.from('dealer_sales').select('model_code,reg_date').gte('reg_date', since90).order('chassis_no').range(a, a + 999)
+    for (const r of data ?? []) {
+      const k = String(r.model_code ?? '').trim().toUpperCase()
+      if (!k || !r.reg_date) continue
+      const age = Math.floor((todayMs - Date.parse(r.reg_date)) / 86400_000)
+      const w = age < 30 ? 0 : age < 60 ? 1 : 2
+      const f = sold90.get(family(k)) ?? [0, 0, 0]
+      f[w]++
+      sold90.set(family(k), f)
+      sold90Exact.set(k, (sold90Exact.get(k) ?? 0) + 1)
+    }
+    if (!data || data.length < 1000) break
+  }
   const outletOpts = outlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allOutletOpts = allOutlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allCars = tab === 'n' ? nCars : n1Cars
@@ -118,16 +161,19 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
     if (tag === 'free' && !isFfs(c)) return false
     if (tag === 'tagged' && !c.rco) return false
     if (tag === 'out' && !isOut(c)) return false
+    if (quick && !QUICK.find(([k]) => k === quick)![2](c)) return false
     return true
   })
   const short = (n: string | null) => (n ? adv.short(n) : '—')
   const cur = longYm(month), nxt = longYm(nextMonth)
-  const href = (t: 'n' | 'n1') => {
+  const href = (t: 'n' | 'n1', extra: Record<string, string | null> = {}) => {
     const q = new URLSearchParams()
     if (t === 'n1') q.set('fdp', 'n1')
     if (model) q.set('model', model)
     if (type) q.set('type', type)
     if (tag) q.set('tag', tag)
+    if (quick) q.set('f', quick)
+    for (const [k, v] of Object.entries(extra)) { if (v == null) q.delete(k); else q.set(k, v) }
     const qs = q.toString()
     return `/stock${qs ? `?${qs}` : ''}`
   }
@@ -151,23 +197,198 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
 
       <nav className="stock-tabs" aria-label="FDP month">
         <Link href={href('n')} className={tab === 'n' ? 'on' : ''} aria-current={tab === 'n' ? 'page' : undefined}>
-          N month FDP <span>{cur} · {nCars.length}</span>
+          N month <span>{fmtYm(month)} · {nCars.length} cars</span>
         </Link>
         <Link href={href('n1')} className={tab === 'n1' ? 'on' : ''} aria-current={tab === 'n1' ? 'page' : undefined}>
-          N+1 month FDP <span>{nxt} · {n1Cars.length || 'not received'}</span>
+          N+1 month <span>{fmtYm(nextMonth)} · {n1Cars.length ? `${n1Cars.length} cars` : 'not received'}</span>
         </Link>
       </nav>
 
-      <div className="grid">
-        {tab === 'n' ? <>
-          <Stat label="Ready stock" value={count('STOCK')} />
-          <Stat label="In transit" value={count('IN_TRANSIT')} />
-          <Stat label={`FDP ${fmtYm(month)}`} value={count('FDP')} />
-        </> : <Stat label={`FDP ${fmtYm(nextMonth)}`} value={cars.length} />}
-        <Stat label="FFS (free)" value={free} />
-        <Stat label="Tagged" value={cars.length - free - out} />
-        <Stat label="Transfer out" value={out} />
-      </div>
+      {(() => {
+        const ready = cars.filter(onFloor)
+        const transit = cars.filter(c => c.type === 'IN_TRANSIT')
+        const fdp = cars.filter(c => c.type !== 'STOCK' && c.type !== 'IN_TRANSIT')
+        const ffs = cars.filter(isFfs)
+        const ffsFloor = ffs.filter(onFloor)
+        const agedFfs = ffsFloor.filter(isAged).length
+        return (
+          <div className="tss-page">
+            <div className="tss-kpis order-kpis">
+              <Link href={href(tab, { tag: null, type: null, f: null })} className="tk tk-link">
+                <p className="tk-l">Ready stock</p>
+                <p className="tk-v">{ready.length}</p>
+                <p className="tk-s">{ready.filter(isFfs).length} FFS · {ready.filter(c => !!c.rco).length} tagged</p>
+              </Link>
+              <div className="tk">
+                <p className="tk-l">In transit</p>
+                <p className="tk-v">{transit.length}</p>
+                <p className="tk-s">{transit.filter(isFfs).length} FFS · {transit.filter(c => !!c.rco).length} tagged</p>
+              </div>
+              <Link href={href(tab, { f: 'nochassis' })} className="tk tk-link">
+                <p className="tk-l">{tab === 'n' ? `Pending Allocation ${fmtYm(month)}` : `Pending Allocation ${fmtYm(nextMonth)}`}</p>
+                <p className="tk-v">{fdp.length}</p>
+                <p className="tk-s">{fdp.filter(c => !c.chassis).length} with no chassis yet · {fdp.filter(isFfs).length} FFS</p>
+              </Link>
+              <Link href={href(tab, { f: 'ffs' })} className={`tk tk-link${agedFfs > 0 ? ' tk-below' : ''}`}>
+                <p className="tk-l">FFS</p>
+                <p className="tk-v">{ffs.length}</p>
+                <p className="tk-s">{ffsFloor.length} on the floor · {ffs.length - ffsFloor.length} coming{agedFfs ? <> · <span className="neg">{agedFfs} aged &gt; {AGED} days</span></> : null}</p>
+              </Link>
+              <div className="tk">
+                <p className="tk-l">Swap / D2D</p>
+                <p className="tk-v">{swapIn.length} in · {swapOut.length} out</p>
+                <p className="tk-s">{cur} — lists below</p>
+              </div>
+            </div>
+
+            <p className="rowlabel">Stock by model · click a model to show its cars</p>
+            <section className="lb-card model-card">
+            <header className="lb-head">
+              <div className="lb-tabs" role="tablist" aria-label="Stock by model">
+                <span className="on lb-tab-static">BY MODEL</span>
+              </div>
+              <span className="lb-title">Stock by model · {tab === 'n' ? cur : nxt}</span>
+            </header>
+            <table className="tbl age-grid stock-model">
+              <thead>
+                <tr className="grp">
+                  <th />
+                  <th colSpan={3} className="grp-h">Where is the car?</th>
+                  <th className="grp-total" />
+                  <th colSpan={5} className="grp-h grp-split">Who is it for?</th>
+                </tr>
+                <tr><th>Model</th><th>Ready</th><th>In transit</th><th>Pending Allocation</th><th className="grp-total">Total</th><th className="grp-split">FFS</th><th>Tagged</th><th>Orders waiting</th><th>Short / Extra</th><th>Oldest free car</th></tr>
+              </thead>
+              <tbody>
+                {(() => {
+                  const groups = [...MODEL_GROUPS.filter(g => g !== 'Others'), 'Others' as const, ...(allCars.some(c => c.group === 'Unknown') ? ['Unknown' as const] : [])]
+                  const waitingOf = (g: string | null) => openBookings.filter(b => g == null || groupOf(groupMap, b.model_code) === g).length
+                  const line = (g: string | null, list: StockCar[]) => {
+                    const ffsN = list.filter(isFfs).length
+                    const wait = g === 'Unknown' ? 0 : waitingOf(g)
+                    const gap = ffsN - wait
+                    const oldest = list.filter(c => isFfs(c)).map(c => daysInStock(c)).filter((d): d is number => d != null).sort((x, y) => y - x)[0] ?? null
+                    const n = (k: (c: StockCar) => boolean) => list.filter(k).length
+                    const cell = (v: number) => (v ? v : <span className="muted">—</span>)
+                    const isTotal = g == null
+                    return (
+                      <tr key={g ?? 'total'} className={isTotal ? 'age-total' : ''}>
+                        <td data-label="Model">{isTotal ? <b>Total</b> : <Link href={href(tab, { model: g === 'Unknown' ? null : g })} className="mb-link"><b>{g === 'Unknown' ? 'Model code missing' : g}</b></Link>}</td>
+                        <td data-label="Ready">{cell(n(onFloor))}</td>
+                        <td data-label="In transit">{cell(n(c => c.type === 'IN_TRANSIT'))}</td>
+                        <td data-label="Pending Allocation">{cell(n(c => c.type !== 'STOCK' && c.type !== 'IN_TRANSIT'))}</td>
+                        <td data-label="Total" className="grp-total"><b>{list.length}</b></td>
+                        <td data-label="FFS" className="grp-split">{cell(ffsN)}</td>
+                        <td data-label="Tagged">{cell(n(c => !!c.rco))}</td>
+                        <td data-label="Orders waiting">{cell(wait)}</td>
+                        <td data-label="Short / Extra">
+                          {isTotal ? (() => {
+                            // Total: shortages and extras per model, not netted against each other.
+                            let sh = 0, ex = 0
+                            for (const gg of groups) {
+                              if (gg === 'Unknown') continue
+                              const d = allCars.filter(c => c.group === gg && isFfs(c)).length - waitingOf(gg)
+                              if (d < 0) sh -= d; else ex += d
+                            }
+                            return <>{sh ? <b className="neg">short {sh}</b> : null}{sh && ex ? ' · ' : ''}{ex ? <span>+{ex} extra</span> : null}</>
+                          })() : gap < 0 ? <b className="neg">short {-gap}</b> : gap > 0 ? <span>+{gap} extra</span> : <span className="muted">even</span>}
+                        </td>
+                        <td data-label="Oldest free car">{oldest == null ? <span className="muted">—</span> : <span className={oldest > AGED ? 'neg' : ''}>{oldest} days</span>}</td>
+                      </tr>
+                    )
+                  }
+                  return <>{groups.map(g => line(g, allCars.filter(c => c.group === g)))}{line(null, allCars)}</>
+                })()}
+              </tbody>
+            </table>
+            <p className="lb-note model-note">Ready + In transit + Pending Allocation = Total = FFS + Tagged (each car counted once on each side). Orders waiting = open orders with no car linked yet. Short / Extra = FFS minus orders waiting — colour and accessories may still differ.</p>
+            </section>
+
+            {(() => {
+              // Stock by variant (model code): free cars only (FFS), oldest first.
+              type V = { code: string; group: string; ffs: number; floor: number; aged: number; oldest: number | null; waiting: number; win: [number, number, number]; sold: number; soldExact: number }
+              const byCode = new Map<string, V>()
+              for (const c of allCars) {
+                if (!isFfs(c) || !c.model_code) continue
+                const k = c.model_code.trim().toUpperCase()
+                const win = sold90.get(family(k)) ?? [0, 0, 0]
+                const v = byCode.get(k) ?? { code: k, group: c.group, ffs: 0, floor: 0, aged: 0, oldest: null, waiting: 0, win, sold: win[0] + win[1] + win[2], soldExact: sold90Exact.get(k) ?? 0 }
+                v.ffs++
+                const d = daysInStock(c)
+                if (c.type === 'STOCK') v.floor++
+                if (d != null && d > AGED) v.aged++
+                if (d != null && (v.oldest == null || d > v.oldest)) v.oldest = d
+                byCode.set(k, v)
+              }
+              for (const b of openBookings) { const v = byCode.get(String(b.model_code ?? '').trim().toUpperCase()); if (v) v.waiting++ }
+              // Owner's formula (agreed 16 Dec 2026). Registrations only (orders can still fall through);
+              // waiting orders are NOT counted. No minimum pace, plus guards:
+              //   adjusted pace (cars/month) = 0.6 × registered last 30 days + 0.3 × days 31–60 + 0.1 × days 61–90
+              //   days to clear = FFS units ÷ adjusted pace × 30   (null = no sales in 90 days; shown "180+" above 180)
+              //   low sales = fewer than 3 registrations in 90 days → "check manually"
+              //   age wins  = any free car older than 180 days → "Aged and slow"
+              const OLD = 180
+              const paceOf = (v: V) => 0.6 * v.win[0] + 0.3 * v.win[1] + 0.1 * v.win[2]
+              const clearDays = (v: V): number | null => (paceOf(v) > 0 ? Math.round((v.ffs / paceOf(v)) * 30) : null)
+              const lowSales = (v: V) => v.sold < 3
+              // Most urgent first: no sales, then the longest days to clear, then the oldest car.
+              const urgency = (v: V) => clearDays(v) ?? Number.MAX_SAFE_INTEGER
+              const rows = [...byCode.values()].sort((a, b) => urgency(b) - urgency(a) || (b.oldest ?? -1) - (a.oldest ?? -1) || b.ffs - a.ffs)
+              const action = (v: V): { text: string; bad: boolean } => {
+                const d = clearDays(v)
+                if ((v.oldest ?? 0) > OLD) return { text: `Aged and slow — over ${OLD} days: clearance offer + SA incentive; offer swap / D2D out; hold new FDP for this variant`, bad: true }
+                if (v.sold === 0 || d == null) return { text: 'No sales in 3 months — push a clearance offer or swap / D2D out to an outlet that sells it', bad: true }
+                if ((v.oldest ?? 0) > AGED && d > 60) return { text: 'Aged and slow — clearance offer + SA incentive; offer swap / D2D out; hold new FDP for this variant', bad: true }
+                if (d > 90) return { text: 'Too much stock for the selling rate — hold / reduce next FDP; offer swap out', bad: true }
+                if ((v.oldest ?? 0) > AGED) return { text: 'Sell the oldest car first — feature it in content and give SAs a push', bad: true }
+                if (d > 45) return { text: 'Watch — promote in this month’s content and leads follow-up', bad: false }
+                return { text: 'Normal — sells within about a month', bad: false }
+              }
+              const cell = (n: number) => (n ? n : <span className="muted">—</span>)
+              return (
+                <>
+                  <p className="rowlabel">Stock by variant · free cars (FFS), slowest to clear first</p>
+                  <section className="lb-card model-card">
+                    <header className="lb-head">
+                      <div className="lb-tabs"><span className="on lb-tab-static">BY VARIANT</span></div>
+                      <span className="lb-title">Aging &amp; days to clear · {tab === 'n' ? cur : nxt}</span>
+                    </header>
+                    <table className="tbl age-grid stock-model variant-tbl">
+                      <thead><tr>
+                        <th>Variant</th><th>Free units</th><th>On the floor</th><th>Aged &gt; {AGED} days</th><th>Oldest</th>
+                        <th className="grp-split">Sold: last 30 · 31–60 · 61–90 days</th><th>Adjusted pace</th><th>Days to clear</th><th>What to do</th>
+                      </tr></thead>
+                      <tbody>
+                        {rows.map(v => {
+                          const d = clearDays(v)
+                          const a = action(v)
+                          return (
+                            <tr key={v.code}>
+                              <td data-label="Variant"><b>{v.group}</b><span className="dt-sub">{v.code}</span></td>
+                              <td data-label="Free units"><b>{v.ffs}</b></td>
+                              <td data-label="On the floor">{cell(v.floor)}</td>
+                              <td data-label={`Aged > ${AGED} days`}>{v.aged ? <b className="neg">{v.aged}</b> : <span className="muted">—</span>}</td>
+                              <td data-label="Oldest">{v.oldest == null ? <span className="muted">not arrived</span> : <span className={v.oldest > AGED ? 'neg' : ''}>{v.oldest} days</span>}</td>
+                              <td data-label="Sold: last 30 · 31–60 · 61–90 days" className="grp-split">{v.win[0]} · {v.win[1]} · {v.win[2]}{v.sold !== v.soldExact ? <span className="dt-sub">incl. earlier version ({v.soldExact} this code)</span> : null}</td>
+                              <td data-label="Adjusted pace">{Math.round(paceOf(v) * 10) / 10}<span className="dt-sub">cars / month</span></td>
+                              <td data-label="Days to clear">
+                                {d == null ? <b className="neg">no sales</b> : d > OLD ? <b className="neg">180+ days</b> : <span className={d > 90 ? 'neg' : ''}><b>{d}</b> days</span>}
+                                {lowSales(v) ? <span className="dt-sub neg">low sales — check manually</span> : null}
+                              </td>
+                              <td data-label="What to do" className={`variant-act${a.bad ? ' neg' : ''}`}>{a.text}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                    <p className="lb-note model-note">Free units = FFS cars of this variant (ready, in transit and pending allocation). Oldest = days since Toyota’s receipt date (ready stock only). Adjusted pace = 0.6 × registered last 30 days + 0.3 × days 31–60 + 0.1 × days 61–90; earlier versions of the same variant count (e.g. Yaris …2D → …2F). Days to clear = free units ÷ adjusted pace × 30 (over 180 shows “180+”). Fewer than 3 registrations in 90 days = low sales, check manually. Any free car over 180 days is always flagged. Orders waiting are not counted. Suggested actions follow simple rules — your call.</p>
+                  </section>
+                </>
+              )
+            })()}
+          </div>
+        )
+      })()}
 
       <ModelPills path="/stock" counts={modelCounts} active={model} params={{ type, tag, ...(tab === 'n1' ? { fdp: 'n1' } : {}) }} />
 
@@ -187,8 +408,14 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
           <option value="out">Transfer out</option>
         </select>
         <button type="submit" className="btn">Filter</button>
-        {type || tag || model ? <Link href={href(tab).split('?')[0] + (tab === 'n1' ? '?fdp=n1' : '')} className="btn ghost">Clear</Link> : null}
+        {type || tag || model || quick ? <Link href={href(tab).split('?')[0] + (tab === 'n1' ? '?fdp=n1' : '')} className="btn ghost">Clear</Link> : null}
       </form>
+      <div className="quick-f" role="group" aria-label="Quick filters">
+        <span className="cap">Show only:</span>
+        {QUICK.map(([k, label, test]) => (
+          <Link key={k} href={href(tab, { f: quick === k ? null : k })} className={`qf${quick === k ? ' on' : ''}`}>{label} <b>{cars.filter(test).length}</b></Link>
+        ))}
+      </div>
 
       <h2 className="stock-h">{tab === 'n' ? `N month FDP — ${cur}` : `N+1 month FDP — ${nxt}`}</h2>
       {allCars.length === 0 ? (
@@ -205,12 +432,13 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
       )}
 
       {tab === 'n' ? (<>
-        <p className="acct">
+        <p className="acct acct-box">
           <b>Stock accounted — {cur}:</b> your sheet {acc.sheetRows} cars = {acc.inList} in the list + {acc.manual} only in your sheet + {acc.out} Swap/D2D out + {acc.sold} Registered/Invoiced
           {acc.notInSheet ? <> · <span className="warn-txt">{acc.notInSheet} new car{acc.notInSheet === 1 ? '' : 's'} not in your sheet yet (Type “Not set”)</span></> : null}
         </p>
 
-        <h2 className="stock-h">Swap/D2D in // Swap/D2D out — {cur}</h2>
+        <details className="fold">
+        <summary><b>Swap/D2D in · {swapIn.length} // Swap/D2D out · {swapOut.length}</b> — {cur}</summary>
         <div className="ledger-pair">
           <div>
             <p className="rowlabel">In · {swapIn.length}</p>
@@ -249,7 +477,13 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
           </div>
         </div>
 
-        <h2 className="stock-h">Registered/Invoiced — {cur} · {sold.length}</h2>
+        </details>
+
+        {(() => {
+          const regPrev = sold.filter(x => x.reg_date && x.reg_date < `${month}-01`).length
+          return (
+        <details className="fold">
+        <summary><b>Left stock in {MON[Number(month.slice(5, 7)) - 1]} — invoiced {sold.length}</b>{regPrev ? ` (${regPrev} registered in ${MON[(Number(month.slice(5, 7)) + 10) % 12]})` : ''}</summary>
         {sold.length ? (
           <div className="tbl-scroll short">
             <table className="tbl stock-tbl">
@@ -269,6 +503,9 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
             </table>
           </div>
         ) : <p className="dt-none">Nothing registered or invoiced yet this month.</p>}
+        </details>
+          )
+        })()}
       </>) : null}
     </>
   )
