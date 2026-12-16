@@ -12,7 +12,7 @@ import Link from 'next/link'
 export type SaleBoardEntry = {
   sa: string
   href: string
-  month: { registered: number; coming: number; forecast: number; commit: number | null; expected: number | null }
+  month: { registered: number; coming: number; forecast: number; commit: number | null; expected: number | null; dated?: number; noDate?: number }
   ytd: { registered: number; productivity: number; target: number | null; pct: number | null; expected: number | null; months: number }
 }
 
@@ -56,7 +56,7 @@ export default function SaleBoard({ entries, monthLabel, active }: { entries: Sa
             <span className="mb-line">
               <b>Registered</b> {e.month.registered}{e.month.commit != null ? ` / ${e.month.commit} commit` : ''}
               {e.month.expected != null ? <> · <span className={red(e.month.registered < e.month.expected)}>{e.month.expected} expected by today</span></> : null}
-              {' '}· {e.month.coming} on the way · forecast <b>{e.month.forecast}</b>
+              {' '}· {e.month.coming} on the way{e.month.coming ? <> ({e.month.dated ?? 0} registering this month{e.month.noDate ? <>, <span className="neg">{e.month.noDate} no date</span></> : null})</> : null} · forecast <b>{e.month.forecast}</b>
               {e.month.commit != null ? <span className={red(e.month.forecast < e.month.commit)}> vs {e.month.commit}</span> : null}
             </span>
           ) : (

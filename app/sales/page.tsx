@@ -105,11 +105,48 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
     : null
   const ytdFinanced = ytdRows.filter(s => s.financed).length
 
+  // ── Target reg dates, leads and activities (agreed 16 Dec 2026) ──
+  const forecastList = situation?.forecastList ?? []
+  const tgtBy = new Map<string, string>()
+  const leadBy = new Map<string, any>()
+  const actBy = new Map<number, { name: string; cost: number | null }>()
+  if (showSituation) {
+    const rcos = forecastList.map(c => String(c.rco_no).toUpperCase())
+    for (let i = 0; i < rcos.length; i += 200) {
+      const { data } = await supabase.from('order_inputs').select('rco_no,tgt_reg_date').in('rco_no', rcos.slice(i, i + 200))
+      for (const r of data ?? []) if (r.tgt_reg_date) tgtBy.set(String(r.rco_no).toUpperCase(), String(r.tgt_reg_date))
+    }
+    const [{ data: ls }, { data: as }] = await Promise.all([
+      supabase.from('records').select('id,title,created_at,meta').eq('category', 'lead').not('meta->>rco_no', 'is', null),
+      supabase.from('records').select('id,title,meta').eq('category', 'activity'),
+    ])
+    for (const l of ls ?? []) leadBy.set(String(l.meta?.rco_no).toUpperCase(), l)
+    for (const a of as ?? []) actBy.set(a.id, { name: a.title, cost: a.meta?.cost != null ? Number(a.meta.cost) : null })
+  }
+  const tgtState = (rco: string) => { const t = tgtBy.get(rco.toUpperCase()); return !t ? 'none' : t.slice(0, 7) === thisMonth ? 'this' : t.slice(0, 7) > thisMonth ? 'later' : 'past' }
+  const keyedKL = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString().slice(0, 10)
+  const saleLead = (s: { rco_no: string | null; rco_date?: string | null }) => {
+    const l = s.rco_no ? leadBy.get(String(s.rco_no).toUpperCase()) : null
+    if (!l) return { status: 'none' as const, lead: null, source: 'No lead' }
+    const a = l.meta?.activity_id ? actBy.get(Number(l.meta.activity_id)) : null
+    const source = a ? `Activity: ${a.name}` : String(l.meta?.source || 'Source not set')
+    return { status: s.rco_date && keyedKL(l.created_at) > s.rco_date ? 'late' as const : 'ok' as const, lead: l, source, activityId: a ? Number(l.meta.activity_id) : null }
+  }
+  const regMtd = all.filter(s => (s.reg_date ?? '').startsWith(thisMonth))
+  const fromLeads = regMtd.filter(s => saleLead(s as any).status === 'ok').length
+  const fcThis = forecastList.filter(c => tgtState(c.rco_no) === 'this').length
+  const fcLater = forecastList.filter(c => ['later', 'past'].includes(tgtState(c.rco_no))).length
+  const fcNone = forecastList.filter(c => tgtState(c.rco_no) === 'none').length
+
   // ── SA sales board ──
   const comingBy = new Map<string, number>()
+  const datedBy = new Map<string, number>()
+  const noDateBy = new Map<string, number>()
   for (const c of situation?.forecastList ?? []) {
     const n = adv.short(c.advisor_name)
     comingBy.set(n, (comingBy.get(n) ?? 0) + 1)
+    if (tgtState(c.rco_no) === 'this') datedBy.set(n, (datedBy.get(n) ?? 0) + 1)
+    if (tgtState(c.rco_no) === 'none') noDateBy.set(n, (noDateBy.get(n) ?? 0) + 1)
   }
   const board: SaleBoardEntry[] = (commits?.rows ?? [])
     .filter(r => r.short && r.short.toUpperCase() !== 'OFFICE' && (r.salesYtd > 0 || r.salesMtd > 0 || r.commitMtd != null || comingBy.has(r.short)))
@@ -118,7 +155,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
       return {
         sa: r.short,
         href: qs({ sa: sa === r.short ? null : r.short }),
-        month: { registered: r.salesMtd, coming, forecast: r.salesMtd + coming, commit: r.commitMtd, expected: r.expectedToday },
+        month: { registered: r.salesMtd, coming, forecast: r.salesMtd + coming, commit: r.commitMtd, expected: r.expectedToday, dated: datedBy.get(r.short) ?? 0, noDate: noDateBy.get(r.short) ?? 0 },
         ytd: { registered: r.salesYtd, productivity: r.productivity, target: r.productivityTarget, pct: r.productivityPct, expected: r.ytdProdTarget, months: r.activeMonths },
       }
     })
@@ -145,7 +182,8 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
             const sold = situation?.sales ?? mtd
             const fc = situation?.forecast ?? null
             const tPace = paceOf(toyotaM), hPace = paceOf(hiewaM)
-            const gap = fc != null && hiewaM != null ? fc - hiewaM : null
+            const firm = sold + fcThis
+            const gap = hiewaM != null ? firm - hiewaM : null
             return (
               <div className="tss-kpis order-kpis">
                 <div className={`tk${tPace != null && sold < tPace ? ' tk-below' : ''}`}>
@@ -157,16 +195,18 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
                   <p className="tk-l">MTD Sales vs Hiewa Target</p>
                   <p className="tk-v">{sold} / {hiewaM ?? '—'}{hiewaM ? <small> · {pctOf(sold, hiewaM)}%</small> : null}</p>
                   <p className="tk-s">{hiewaM ? `${hPace} expected by today (day ${day} of ${daysInMonth})` : 'No Hiewa sales target in the sheet'}</p>
+                  <p className={`tk-s${fromLeads < sold ? ' neg' : ''}`}>{fromLeads} of {sold} sales came through the lead process</p>
                 </div>
-                <div className="tk">
-                  <p className="tk-l">Forecast</p>
-                  <p className="tk-v">{fc ?? '—'}</p>
-                  <p className="tk-s">{situation ? `${situation.sales} registered + ${situation.taggedToCome} orders with a car linked` : 'Forecast not available'}</p>
+                <div className={`tk${fcNone ? ' tk-below' : ''}`}>
+                  <p className="tk-l">Forecast — target reg dates</p>
+                  <p className="tk-v">{firm}<small> firm</small></p>
+                  <p className="tk-s">{sold} registered + {fcThis} with a {monthLabel} target reg date · {fcLater} later</p>
+                  <p className="tk-s">{fcNone ? <span className="neg">{fcNone} car{fcNone === 1 ? '' : 's'} with no target reg date</span> : 'every tagged car has a date'} · up to {fc ?? '—'} if all {forecastList.length} on the way register</p>
                 </div>
-                <div className={`tk${fc != null && hiewaM != null && fc < hiewaM ? ' tk-below' : ''}`}>
+                <div className={`tk${hiewaM != null && firm < hiewaM ? ' tk-below' : ''}`}>
                   <p className="tk-l">Forecast vs Hiewa Target</p>
-                  <p className="tk-v">{fc != null && hiewaM ? `${pctOf(fc, hiewaM)}%` : '—'}</p>
-                  <p className="tk-s">{gap == null ? '—' : gap >= 0 ? `+${gap} above the ${hiewaM} target` : `${-gap} short of the ${hiewaM} target`}</p>
+                  <p className="tk-v">{hiewaM ? `${pctOf(firm, hiewaM)}%` : '—'}</p>
+                  <p className="tk-s">{gap == null ? '—' : gap >= 0 ? `+${gap} above the ${hiewaM} target` : `${-gap} short of the ${hiewaM} target`} (firm) · {fc != null && hiewaM ? `${pctOf(fc, hiewaM)}% if all on the way register` : ''}</p>
                 </div>
                 <div className={`tk${hiewaYearPace != null && ytd < hiewaYearPace ? ' tk-below' : ''}`}>
                   <p className="tk-l">YTD Sales vs Hiewa Target</p>
@@ -226,6 +266,46 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
 
       {situation ? <SalesSituation s={situation} shortName={n => (n ? adv.short(n) : '—')} /> : null}
 
+      {showSituation && regMtd.length ? (() => {
+        const bySrc = new Map<string, { n: number; ok: number; activityId: number | null }>()
+        for (const s of regMtd) {
+          const L = saleLead(s as any)
+          const e = bySrc.get(L.source) ?? { n: 0, ok: 0, activityId: (L as any).activityId ?? null }
+          e.n++; if (L.status === 'ok') e.ok++
+          bySrc.set(L.source, e)
+        }
+        const rowsSrc = [...bySrc].sort((a, b) => (a[0] === 'No lead' ? 1 : b[0] === 'No lead' ? -1 : b[1].n - a[1].n))
+        return (
+          <div className="tss-page">
+            <p className="rowlabel">Sales by source · which sources and activities brought this month’s registrations</p>
+            <section className="lb-card model-card">
+              <header className="lb-head">
+                <div className="lb-tabs"><span className="on lb-tab-static">BY SOURCE</span></div>
+                <span className="lb-title">Registered in {monthLabel} · {regMtd.length} cars</span>
+              </header>
+              <table className="tbl age-grid">
+                <thead><tr><th>Source</th><th>Cars registered</th><th>Lead first</th><th>Activity cost</th><th>Cost per sale</th></tr></thead>
+                <tbody>
+                  {rowsSrc.map(([src, e]) => {
+                    const cost = e.activityId != null ? actBy.get(e.activityId)?.cost ?? null : null
+                    return (
+                      <tr key={src}>
+                        <td><b className={src === 'No lead' ? 'neg' : ''}>{src}</b></td>
+                        <td><b>{e.n}</b></td>
+                        <td>{src === 'No lead' ? <span className="muted">—</span> : e.ok}</td>
+                        <td>{cost != null ? `RM ${cost.toLocaleString('en-MY')}` : <span className="muted">—</span>}</td>
+                        <td>{cost != null && e.n ? `RM ${Math.round(cost / e.n).toLocaleString('en-MY')}` : <span className="muted">—</span>}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              <p className="lb-note model-note">Source comes from the lead linked to the order (RCO). “No lead” = the sale’s order has no lead — those customers were never keyed in as leads.</p>
+            </section>
+          </div>
+        )
+      })() : null}
+
       {showSituation && board.length ? (
         <div className="tss-page">
           <p className="rowlabel">SA sales · click a name to show their sales</p>
@@ -272,6 +352,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
             <thead>
               <tr>
                 <th>Reg date</th>
+                {showSituation ? <th>Lead / source</th> : null}
                 <th>Invoice</th>
                 <th>Model</th>
                 <th>Colour</th>
@@ -287,6 +368,10 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
               {shown.map(s => (
                 <tr key={s.chassis_no}>
                   <td data-label="Reg date">{s.reg_date ? fmtDate(s.reg_date) : <span className="muted">Not registered</span>}</td>
+                  {showSituation ? (() => {
+                    const L = saleLead(s as any)
+                    return <td data-label="Lead / source">{L.status === 'none' ? <span className="neg">No lead</span> : <span className={L.status === 'late' ? 'neg' : 'pct-ok'}>{L.status === 'late' ? 'Keyed in late' : '✓ Lead first'}</span>}{L.status !== 'none' ? <span className="dt-sub">{L.source}</span> : null}</td>
+                  })() : null}
                   <td data-label="Invoice">{s.invoice_no ?? '—'}<span className="dt-sub">{fmtDate(s.invoice_date)}</span></td>
                   <td data-label="Model">
                     <b>{s.group}</b> {s.model_code ?? '—'}
