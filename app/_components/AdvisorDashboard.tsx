@@ -139,6 +139,30 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
       <h1 className="ph">My Dashboard</h1>
       <p className="cap">Hi {user.name.split(' ')[0]} — your month, your pipeline, and what to do today.</p>
 
+      {/* 🆘 SOS updates from management (last 14 days) */}
+      {(() => {
+        const since = new Date(Date.now() - 14 * 86400_000).toISOString()
+        const mine = records.filter(r => r.category === 'sos' && String(r.meta?.advisor ?? '') === me)
+          .filter(r => r.status !== 'answered' || String(r.meta?.reply?.at ?? '') >= since)
+        if (!mine.length) return null
+        return (
+          <div className="banner info sos-notice">
+            <b>🆘 Your SOS cases</b>
+            <ul>
+              {mine.map(r => (
+                <li key={r.id}>
+                  <b>{r.title}</b> — {r.status === 'open' ? 'sent, waiting for management'
+                    : r.status === 'evaluating' ? 'being evaluated, reported to the bosses'
+                    : r.meta?.reply?.decision === 'counter' ? <>counter-offer approved: <b>RM {Number(r.meta.reply.amount ?? 0).toLocaleString('en-MY')}</b> — {r.meta.reply.message}</>
+                    : <>declined — {r.meta?.reply?.message}</>}
+                </li>
+              ))}
+            </ul>
+            <a href="/leads">Open Leads</a>
+          </div>
+        )
+      })()}
+
       {/* ① Scorecard — YTD, then MTD */}
       <ScoreRow title={`My ${year} year to date (Jan–${MONTHS[month - 1]})`} cards={ytdCards} />
       {board.length ? <SalesLeaderboard entries={board} me={me} /> : null}

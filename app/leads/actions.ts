@@ -8,7 +8,7 @@ import { revalidatePath } from 'next/cache'
 import { requireUser, logActivity } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import { getAdvisors } from '@/lib/advisors'
-import { LEAD_SOURCES, LEAD_STAGES2, LOAN_CHECK, LOST_REASONS, MODEL_CHOICES, OBJECTIONS, PAYMENT, TIMELINE, phoneKey } from '@/lib/leads'
+import { LEAD_SOURCES, LEAD_STAGES2, LOAN_CHECK, LOST_REASONS, MODEL_CHOICES, OBJECTIONS, PAYMENT, TIMELINE, phoneKey, validPhone, missingFor } from '@/lib/leads'
 import { advisorOwns } from '@/lib/dealer/data'
 
 export type LeadResult = { ok: boolean; message: string; duplicate?: boolean }
@@ -46,7 +46,9 @@ export async function addLead(_prev: LeadResult | null, form: FormData): Promise
   }
 
   if (!name) return { ok: false, message: 'Key in the customer’s name.' }
-  if (!phone || phone.replace(/\D/g, '').length < 9) return { ok: false, message: 'Key in a valid phone number.' }
+  if (!validPhone(phone)) return { ok: false, message: 'Key in a valid Malaysian mobile number, e.g. 012-345 6789.' }
+  if (!model) return { ok: false, message: 'Choose the model the customer is interested in.' }
+  if (!source && !form.get('activity_id')) return { ok: false, message: 'Choose where the lead came from (source or activity).' }
   if (source && !(LEAD_SOURCES as readonly string[]).includes(source)) return { ok: false, message: 'Choose where the lead came from.' }
   if (model && !(MODEL_CHOICES as readonly string[]).includes(model)) return { ok: false, message: 'Choose the model from the list.' }
   // Duplicate check by phone — unless the SA ticks "add anyway".
@@ -56,7 +58,8 @@ export async function addLead(_prev: LeadResult | null, form: FormData): Promise
     const dup = (same ?? []).find((r: any) => phoneKey(r.meta?.phone) === key)
     if (dup) return { ok: false, message: `This phone number is already a lead: ${dup.title} (${dup.meta?.advisor ?? 'no SA'}, ${dup.status}). Tick “Add anyway” if it’s a different person.`, duplicate: true }
   }
-  if (follow && !/^\d{4}-\d{2}-\d{2}$/.test(follow)) return { ok: false, message: 'Pick the follow-up date from the calendar.' }
+  if (!follow || !/^\d{4}-\d{2}-\d{2}$/.test(follow)) return { ok: false, message: 'Every lead needs a follow-up date — pick it from the calendar.' }
+  if (!next || next.length < 4) return { ok: false, message: 'Write the next step for the follow-up, e.g. “Call back with Hilux quotation”.' }
 
   const { error } = await supabase.from('records').insert({
     title: name,
@@ -65,7 +68,8 @@ export async function addLead(_prev: LeadResult | null, form: FormData): Promise
     amount: 0,
     due_date: follow || null,
     notes: notes || null,
-    meta: { advisor, phone, model: model || null, source: source || null, next: next || null, activity_id, keyed_in_by: user.email },
+    meta: { advisor, phone, model: model || null, source: source || null, next: next || null, activity_id, keyed_in_by: user.email, updated_at: new Date().toISOString(),
+      follow_log: [{ at: new Date().toISOString(), by: user.name ?? user.email, outcome: 'Lead keyed in' + (notes ? ` — ${notes.slice(0, 120)}` : ''), stage: 'new', next, next_date: follow }] },
   })
   if (error) return { ok: false, message: 'Could not save the lead: ' + error.message }
 
@@ -105,7 +109,7 @@ export async function setLeadTarget(input: { shortName: string; year: number; mo
 
 /** Move a lead along: stage, next follow-up, lost reason, or link the signed order (RCO).
  *  Advisors: their own leads only. Owner / Manager / Executive: any lead. */
-export async function updateLead(input: { id: number; stage?: string; next?: string; follow_up?: string; lost_reason?: string; rco_no?: string }): Promise<LeadResult> {
+export async function updateLead(input: { id: number; stage?: string; next?: string; follow_up?: string; lost_reason?: string; rco_no?: string; outcome?: string }): Promise<LeadResult> {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
   const id = Number(input?.id)
   if (!Number.isInteger(id) || id <= 0) return { ok: false, message: 'Unknown lead.' }
@@ -160,7 +164,21 @@ export async function updateLead(input: { id: number; stage?: string; next?: str
     patch.due_date = f || null
   }
   if (input.next !== undefined) patch.meta.next = String(input.next).trim().slice(0, 120) || null
+  // Rule 2: the facts for the stage must be filled in (incl. the next follow-up for open leads).
+  const finalStage = stage || String(lead.status)
+  const linkOnly = !stage && !!input.rco_no && input.follow_up === undefined && input.next === undefined
+  if (!linkOnly) {
+    const merged = { ...lead, status: finalStage, meta: patch.meta, title: lead.title, due_date: patch.due_date !== undefined ? patch.due_date : lead.due_date } as any
+    const missing = missingFor(finalStage, merged)
+    if (missing.length) return { ok: false, message: `Fill in first: ${missing.join(', ')}.` }
+    // Every follow-up records what happened.
+    const outcome = String(input.outcome ?? '').trim().slice(0, 300)
+    if (outcome.length < 5) return { ok: false, message: 'Write what happened at this follow-up (e.g. “Called — wants quotation for Hilux 2.4V”).' }
+    const log = Array.isArray(patch.meta.follow_log) ? patch.meta.follow_log : []
+    patch.meta.follow_log = [...log, { at: new Date().toISOString(), by: user.name ?? user.email, outcome, stage: finalStage, next: patch.meta.next ?? null, next_date: merged.due_date ?? null }].slice(-50)
+  }
   patch.meta.updated_by = user.email
+  patch.meta.updated_at = new Date().toISOString()
   const { error } = await supabase.from('records').update(patch).eq('id', id).eq('category', 'lead')
   if (error) return { ok: false, message: 'Could not save: ' + error.message }
   await logActivity(user, 'lead_updated', { id, stage: stage || null })
@@ -191,7 +209,9 @@ export async function saveLeadDeal(input: { id: number; deal: Record<string, str
     objection: t('objection', 40) && (OBJECTIONS as readonly string[]).includes(t('objection', 40)!) ? t('objection', 40) : null,
     objection_note: t('objection_note', 120),
   }
-  const meta = { ...(lead.meta ?? {}), deal, updated_by: user.email }
+  const meta: Record<string, any> = { ...(lead.meta ?? {}), deal, updated_by: user.email, updated_at: new Date().toISOString() }
+  if (deal.loan_check === 'approved' && lead.meta?.deal?.loan_check !== 'approved') meta.loan_approved_at = new Date().toISOString()
+  if (deal.loan_check !== 'approved') meta.loan_approved_at = null
   if (deal.td_date) meta.test_drive = true
   const { error } = await supabase.from('records').update({ meta }).eq('id', id).eq('category', 'lead')
   if (error) return { ok: false, message: 'Could not save: ' + error.message }
@@ -199,4 +219,16 @@ export async function saveLeadDeal(input: { id: number; deal: Record<string, str
   revalidatePath('/leads')
   revalidatePath('/activities')
   return { ok: true, message: 'Saved.' }
+}
+
+/** Owner / Manager: delete every mock lead and activity (meta.mock = true). Real data is untouched. */
+export async function removeMockData(): Promise<void> {
+  const user = await requireUser(['owner', 'manager'])
+  for (const cat of ['lead', 'activity', 'sos']) {
+    await supabase.from('records').delete().eq('category', cat).eq('meta->>mock', 'true')
+  }
+  await logActivity(user, 'mock_data_removed', {})
+  revalidatePath('/leads')
+  revalidatePath('/activities')
+  revalidatePath('/')
 }

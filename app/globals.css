@@ -784,3 +784,24 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .pill.heat-cold { background: var(--t-light-grey); color: var(--t-dark-grey); margin-left: 6px; }
 .lead-btns { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .lead-deal { min-width: 420px; }
+.pill.mock { background: #6b4bd6; color: #fff; margin-left: 6px; }
+.mock-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mock-banner form { margin: 0; }
+.lead-safilter { margin: 6px 0 4px; }
+.follow-log { margin-top: 4px; font-size: 12px; }
+.follow-log summary { cursor: pointer; color: var(--t-dark-grey); }
+.follow-log ol { margin: 4px 0 0 16px; padding: 0; }
+.follow-log li { margin-bottom: 4px; }
+
+/* SOS */
+.sos-btn { background: var(--t-red); color: #fff; border-color: var(--t-red); }
+.sos-form { border: 2px solid var(--t-red); border-radius: 10px; padding: 10px; background: #fff7f7; min-width: 420px; }
+.sos-title { font-weight: 700; color: var(--t-red); margin: 0; }
+.sos-card { border-color: var(--t-red) !important; }
+.tss-page .lb-tabs .lb-tab-static.sos-pill { background: var(--t-red); }
+.sos-tbl td { white-space: normal; vertical-align: top; }
+.sos-ctl { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.sos-st { font-weight: 600; }
+.tg-link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 24px 0 8px; padding: 10px 14px; border: 1px dashed var(--t-grey); border-radius: 10px; font-size: 13px; }
+.tg-link input { width: 140px; padding: 5px 8px; border: 1px solid var(--t-light-grey); border-radius: 6px; font: inherit; }
+.sos-notice ul { margin: 6px 0; padding-left: 18px; }

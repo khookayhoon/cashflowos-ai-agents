@@ -20,6 +20,7 @@ import {
 } from '@/lib/activities'
 import ActivityForm from '@/app/_components/ActivityForm'
 import { deleteActivity, setActivityStatus } from './actions'
+import { removeMockData } from '@/app/leads/actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -108,6 +109,15 @@ export default async function Activities({ searchParams }: { searchParams: Promi
       <h1 className="ph">Activities 📅</h1>
       <p className="cap">Marketing and sales activities — the start of the funnel: <b>activities → leads → orders → sales</b>.</p>
 
+      {records.some(r => r.meta?.mock === true) ? (
+        <div className="banner warn mock-banner">
+          <span>🧪 <b>Showing mock data</b> — sample activities and leads marked MOCK, for checking the system. Real data is untouched.</span>
+          {user.role === 'owner' || user.role === 'manager' ? (
+            <form action={removeMockData}><button type="submit" className="btn sm">Remove mock data</button></form>
+          ) : null}
+        </div>
+      ) : null}
+
       <nav className="stock-tabs" aria-label="Month">
         <Link href={monthLink(-1)}>‹ {MON[(mo + 10) % 12]}</Link>
         <Link href={`/activities?m=${ym}`} className="on" aria-current="page">{MONTH[mo - 1]} <span>{y}</span></Link>
@@ -193,7 +203,7 @@ export default async function Activities({ searchParams }: { searchParams: Promi
                   return (
                     <tr key={a.id} className={a.status === 'cancelled' ? 'act-cancel' : ''}>
                       <td>{dmy(a.date)}{a.end && a.end !== a.date ? <span className="dt-sub">to {dmy(a.end)}</span> : null}</td>
-                      <td><b>{a.name}</b><span className="dt-sub">{typeLabel(a.type)}{a.place ? ` · ${a.place}` : ''}</span></td>
+                      <td><b>{a.name}</b>{records.find(r => r.id === a.id)?.meta?.mock ? <span className="pill mock">MOCK</span> : null}<span className="dt-sub">{typeLabel(a.type)}{a.place ? ` · ${a.place}` : ''}</span></td>
                       <td>{a.sa ?? <span className="muted">Team</span>}</td>
                       <td>{a.models.length ? a.models.join(', ') : <span className="muted">—</span>}</td>
                       <td>{rmFmt(a.budget)}<span className="dt-sub">{a.cost != null ? `spent ${rmFmt(a.cost)}` : 'not spent yet'}</span></td>

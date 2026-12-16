@@ -45,15 +45,15 @@ export default function AddLeadForm({ sources, advisors, activities = [], startO
         ) : null}
         <label>Customer name *<input name="name" required maxLength={80} autoComplete="off" /></label>
         <label>Phone *<input name="phone" required inputMode="tel" maxLength={30} placeholder="012-345 6789" autoComplete="off" /></label>
-        <label>Model interested
-          <select name="model" defaultValue="">
-            <option value="">— Not sure yet</option>
+        <label>Model interested *
+          <select name="model" defaultValue="" required>
+            <option value="" disabled>Choose…</option>
             {MODELS.map(mo => <option key={mo} value={mo}>{mo}</option>)}
           </select>
         </label>
-        <label>Source
+        <label>Source *
           <select name="source" defaultValue="">
-            <option value="">—</option>
+            <option value="">— (or pick the activity)</option>
             {sources.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
@@ -65,8 +65,8 @@ export default function AddLeadForm({ sources, advisors, activities = [], startO
             </select>
           </label>
         ) : null}
-        <label>Next step<input name="next" maxLength={120} placeholder="e.g. Test drive, send quotation" /></label>
-        <label>Follow up by<input name="follow_up" type="date" /></label>
+        <label>Next step *<input name="next" required maxLength={120} placeholder="e.g. Test drive, send quotation" /></label>
+        <label>Follow up by *<input name="follow_up" type="date" required /></label>
         <label className="wide">Notes<textarea name="notes" maxLength={500} rows={2} /></label>
         {state?.duplicate ? (
           <label className="wide chk-row"><input type="checkbox" name="force" value="1" /> Add anyway — it’s a different person</label>

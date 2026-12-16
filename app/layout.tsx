@@ -1,3 +1,4 @@
+import { supabase } from '@/lib/supabase'
 import './globals.css'
 import type { Metadata, Viewport } from 'next'
 import Nav from './_components/Nav'
@@ -37,6 +38,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   }
 
   const pending = can.approve(user.role) ? await getPendingCount() : 0
+  // 🆘 SOS cases waiting for Owner / Manager → red badge on Leads.
+  const sosWaiting = user.role === 'owner' || user.role === 'manager'
+    ? ((await supabase.from('records').select('id', { count: 'exact', head: true }).eq('category', 'sos').neq('status', 'answered')).count ?? 0)
+    : 0
   return (
     <html lang="en">
       <body suppressHydrationWarning>
@@ -45,7 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <aside className="side">
             <div className="brand"><img className="logo" src="/icons/logo.svg" alt="" aria-hidden="true" /> KKH OS</div>
             <UserPanel name={user.name} email={user.email} role={user.role} />
-            <Nav role={user.role} pendingCount={pending} />
+            <Nav role={user.role} pendingCount={pending} badges={{ '/leads': sosWaiting }} />
           </aside>
           <main className="main"><ConnStatus />{children}</main>
         </div>

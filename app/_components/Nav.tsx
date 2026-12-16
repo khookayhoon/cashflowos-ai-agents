@@ -55,7 +55,7 @@ export const TABS = NAV_GROUPS.flatMap(g => g.tabs)
 // already knows the number) to show the clay 🙋 badge on Approvals. We never
 // fetch here — a client nav must stay free of its own server round-trips.
 // Only tabs this person's role can open are shown (see lib/roles.ts).
-export default function Nav({ role, pendingCount }: { role: Role; pendingCount?: number }) {
+export default function Nav({ role, pendingCount, badges }: { role: Role; pendingCount?: number; badges?: Record<string, number> }) {
   const path = usePathname()
   const groups = NAV_GROUPS
     .map(g => ({ ...g, tabs: g.tabs.filter(t => canOpen(role, t.href)) }))
@@ -71,6 +71,7 @@ export default function Nav({ role, pendingCount }: { role: Role; pendingCount?:
               {t.href === '/approvals' && pendingCount ? (
                 <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
               ) : null}
+              {badges?.[t.href] ? <span className="nav-badge" aria-label={`${badges[t.href]} waiting`} title="SOS cases waiting">{badges[t.href]}</span> : null}
             </Link>
           ))}
         </div>

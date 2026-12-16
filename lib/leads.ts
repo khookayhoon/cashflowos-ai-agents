@@ -105,3 +105,80 @@ export function leadHeat(r: Rec): Heat | null {
 export const HEAT_LABEL: Record<Heat, string> = { hot: 'Hot', warm: 'Warm', cold: 'Cold' }
 /** Order signed but the RCO isn't in the STM export yet — link it once it arrives. */
 export const rcoPending = (r: Rec) => leadStage(r) === 'order' && !r.meta?.rco_no
+
+// ── Rules (owner, 16 Dec 2026) ──
+// 1. Lead first, then Toyota DMS: every order (RCO) must have a lead keyed in on or before the RCO date.
+// 2. A lead can't move to a stage until the facts for that stage are filled in.
+// 3. Management sees completeness % per lead / SA and leads not updated for 7 days.
+
+/** Malaysian mobile: 01x + 7–8 digits (country code 60 allowed). */
+export const validPhone = (p: unknown) => /^01\d{8,9}$/.test(phoneKey(p))
+
+type Need = { label: string; ok: (r: Rec) => boolean }
+const has = (v: unknown) => v != null && String(v).trim() !== ''
+const NEED: Record<string, Need[]> = {
+  new: [
+    { label: 'name', ok: r => has(r.title) },
+    { label: 'valid phone', ok: r => validPhone(r.meta?.phone) },
+    { label: 'model', ok: r => has(r.meta?.model) },
+    { label: 'source', ok: r => has(r.meta?.source) || has(r.meta?.activity_id) },
+  ],
+  contacted: [
+    { label: 'buying timeline', ok: r => has(dealOf(r).timeline) },
+    { label: 'loan or cash', ok: r => has(dealOf(r).payment) },
+  ],
+  test_drive: [
+    { label: 'test-drive date', ok: r => has(dealOf(r).td_date) },
+    { label: 'variant', ok: r => has(dealOf(r).variant) },
+  ],
+  order: [
+    { label: 'loan pre-check', ok: r => dealOf(r).payment !== 'loan' || has(dealOf(r).loan_check) },
+    { label: 'quotation date', ok: r => has(dealOf(r).quote_date) },
+  ],
+}
+const LADDER = ['new', 'contacted', 'test_drive', 'order'] as const
+// Open leads must always carry the next follow-up date and what to do (owner, 16 Dec 2026).
+const OPEN_STAGES = ['new', 'contacted', 'test_drive', 'nurture']
+const FOLLOW: Need[] = [
+  { label: 'next follow-up date', ok: r => has(r.due_date) },
+  { label: 'next step', ok: r => has(r.meta?.next) },
+]
+
+/** Details still missing before a lead may sit at `stage` (cumulative up the ladder). */
+export function missingFor(stage: string, r: Rec): string[] {
+  if (stage === 'lost') return has(r.meta?.lost_reason) ? [] : ['lost reason']
+  const upto = stage === 'nurture' ? 'contacted' : stage
+  const i = LADDER.indexOf(upto as (typeof LADDER)[number])
+  const steps = LADDER.slice(0, i < 0 ? 1 : i + 1)
+  const follow = OPEN_STAGES.includes(stage) ? FOLLOW : []
+  return [...steps.flatMap(s => NEED[s]), ...follow].filter(n => !n.ok(r)).map(n => n.label)
+}
+/** Completeness of the details required for the lead's current stage, 0–100. */
+export function completeness(r: Rec): number {
+  const st = leadStage(r)
+  if (st === 'lost') return has(r.meta?.lost_reason) ? 100 : 0
+  const upto = st === 'nurture' ? 'contacted' : st
+  const i = LADDER.indexOf(upto as (typeof LADDER)[number])
+  const needs = [...LADDER.slice(0, i < 0 ? 1 : i + 1).flatMap(s => NEED[s]), ...(OPEN_STAGES.includes(st) ? FOLLOW : [])]
+  return needs.length ? Math.round((needs.filter(n => n.ok(r)).length / needs.length) * 100) : 100
+}
+/** Last time the SA touched the lead (YYYY-MM-DD, Malaysia time). */
+export const lastTouched = (r: Rec) => String(r.meta?.updated_at ?? new Date(new Date(r.created_at).getTime() + 8 * 3600_000).toISOString()).slice(0, 10)
+/** The day the lead was keyed in (Malaysia time). */
+export const keyedOn = (r: Rec) => new Date(new Date(r.created_at).getTime() + 8 * 3600_000).toISOString().slice(0, 10)
+export const isMock = (r: Rec) => r.meta?.mock === true
+
+/** Follow-up history: every update the SA makes records what happened + the next step. */
+export type FollowEntry = { at: string; by: string | null; outcome: string; stage: string; next: string | null; next_date: string | null }
+export const followLog = (r: Rec): FollowEntry[] => (Array.isArray(r.meta?.follow_log) ? r.meta!.follow_log : [])
+
+// ── Loan before order (owner chose "track it", 16 Dec 2026) ──
+// A lead whose loan is submitted / approved while there is still no order. Approved + no order for
+// more than 3 days = at risk (customer may bargain or buy elsewhere with the approval).
+export const loanFirst = (r: Rec) => !['order', 'lost'].includes(leadStage(r)) && ['submitted', 'approved'].includes(String(dealOf(r).loan_check ?? ''))
+export const loanApprovedNoOrder = (r: Rec) => !['order', 'lost'].includes(leadStage(r)) && dealOf(r).loan_check === 'approved'
+/** Days since the loan was marked approved (null when unknown). */
+export const daysSinceApproval = (r: Rec, today: string) => {
+  const d = String(r.meta?.loan_approved_at ?? '').slice(0, 10)
+  return d ? Math.round((Date.parse(today) - Date.parse(d)) / 86400_000) : null
+}

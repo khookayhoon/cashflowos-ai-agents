@@ -23,6 +23,7 @@ export default function LeadActions({ id, stage, followUp, next, stages, lostRea
   const [fu, setFu] = useState(followUp ?? '')
   const [nx, setNx] = useState(next ?? '')
   const [reason, setReason] = useState('')
+  const [outcome, setOutcome] = useState('')
   const suggested = rcoOptions.find(o => o.suggested)?.rco_no ?? ''
   const [rco, setRco] = useState(suggested)
   const [msg, setMsg] = useState<string | null>(null)
@@ -62,6 +63,7 @@ export default function LeadActions({ id, stage, followUp, next, stages, lostRea
       next: nx !== (next ?? '') ? nx : undefined,
       lost_reason: st === 'lost' ? reason : undefined,
       rco_no: st === 'order' ? rco : undefined,
+      outcome,
     })
     setMsg(r.ok ? null : r.message)
     if (r.ok) { setOpen(false); router.refresh() }
@@ -69,6 +71,9 @@ export default function LeadActions({ id, stage, followUp, next, stages, lostRea
 
   return (
     <div className="lead-upd">
+      <label className="wide">What happened at this follow-up *
+        <input value={outcome} onChange={e => setOutcome(e.target.value)} maxLength={300} placeholder="e.g. Called — wants quotation for Hilux 2.4V, spouse to decide" />
+      </label>
       <label>Stage
         <select value={st} onChange={e => setSt(e.target.value)}>
           {stages.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
@@ -93,8 +98,8 @@ export default function LeadActions({ id, stage, followUp, next, stages, lostRea
       ) : null}
       {st !== 'lost' && st !== 'order' ? (
         <>
-          <label>Next follow-up<input type="date" value={fu} onChange={e => setFu(e.target.value)} /></label>
-          <label className="wide">Next step<input value={nx} onChange={e => setNx(e.target.value)} maxLength={120} placeholder="e.g. Call back after payday" /></label>
+          <label>Next follow-up *<input type="date" value={fu} onChange={e => setFu(e.target.value)} /></label>
+          <label className="wide">Next step *<input value={nx} onChange={e => setNx(e.target.value)} maxLength={120} placeholder="e.g. Call back after payday" /></label>
         </>
       ) : null}
       <div className="lead-upd-btns">
