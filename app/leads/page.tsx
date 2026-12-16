@@ -3,6 +3,7 @@ import AddLeadForm from '@/app/_components/AddLeadForm'
 import { requireUser } from '@/lib/auth'
 import { getAdvisors } from '@/lib/advisors'
 import { LEAD_SOURCES, leadAdvisor, isMyLead } from '@/lib/leads'
+import { activityChoices } from '@/lib/activities'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,7 +46,7 @@ export default async function Leads() {
       <h1 className="ph">Leads 🎯</h1>
       <p className="cap">{isAdvisor ? 'Your leads' : 'All leads'}: new → appointment → closed → nurture.</p>
 
-      {isAdvisor && !user.advisor_name ? null : <AddLeadForm sources={LEAD_SOURCES} advisors={isAdvisor ? undefined : advisorNames} />}
+      {isAdvisor && !user.advisor_name ? null : <AddLeadForm sources={LEAD_SOURCES} advisors={isAdvisor ? undefined : advisorNames} activities={activityChoices(rows)} />}
 
       {leads.length === 0 ? (
         <div className="empty">No leads yet — tap “Add a lead” to key in your first one.</div>

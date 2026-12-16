@@ -747,3 +747,15 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .model-card .model-note { margin: 10px 0 0; }
 .variant-tbl td.variant-act { white-space: normal; min-width: 260px; font-size: 13px; }
 .variant-tbl td.variant-act.neg { font-weight: 600; }
+
+/* Activities tab */
+.act-tbl td { white-space: normal; vertical-align: top; }
+.act-tbl tr.act-cancel td { opacity: .5; }
+.act-btns { white-space: nowrap; }
+.act-btns form { display: inline; }
+.act-btns .btn { margin: 0 4px 4px 0; }
+.act-models { border: 1px solid var(--t-light-grey); border-radius: 6px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.act-models legend { font-size: 13px; font-weight: 600; color: var(--ink-soft); padding: 0 4px; }
+.lead-grid .act-models label.chk { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; color: var(--ink); }
+.act-targets .tbl td { white-space: normal; }
+.model-card td .dt-sub { white-space: nowrap; }

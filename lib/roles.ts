@@ -45,6 +45,7 @@ const PAGE_ACCESS: Record<string, Role[]> = {
   '/ssi-nps': OMEA,
   '/insurance-renewal': OMEA,
   '/activities': OMEA,
+  '/used-car': OMEA,       // future project — placeholder page for now
   '/content': OME,
   '/tasks': OMEA,
   '/vault': OME,

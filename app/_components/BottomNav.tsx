@@ -17,16 +17,18 @@ const PRIMARY = [
 
 // Everything not on the bottom bar lives in the More sheet.
 const MORE: MoreTab[] = [
-  { href: '/cash-in', label: 'Disbursement', ico: '🏦' },
+  // Same order as the desktop menu (Nav.tsx): get sales → after registration → customers → the rest.
+  { href: '/activities', label: 'Activities', ico: '📅' },
+  { href: '/content', label: 'Content', ico: '📣' },
   { href: '/leads', label: 'Leads', ico: '🧲' },
-  { href: '/customers', label: 'Customers', ico: '🧑‍🤝‍🧑' },
   { href: '/tss', label: 'TSS', ico: '🔧' },
+  { href: '/cash-in', label: 'Disbursement', ico: '🏦' },
   { href: '/ssi-nps', label: 'SSI & NPS', ico: '⭐' },
   { href: '/insurance-renewal', label: 'Insurance Renewal', ico: '🛡️' },
-  { href: '/activities', label: 'Activities', ico: '📅' },
-  { href: '/approvals', label: 'Approvals', ico: '🙋' },
-  { href: '/content', label: 'Content', ico: '📣' },
+  { href: '/customers', label: 'Customers', ico: '🧑‍🤝‍🧑' },
+  { href: '/used-car', label: 'Used car', ico: '🚙' },
   { href: '/tasks', label: 'Tasks', ico: '✅' },
+  { href: '/approvals', label: 'Approvals', ico: '🙋' },
   { href: '/employees', label: 'AI Employees', ico: '🤖' },
   { href: '/vault', label: 'Vault', ico: '🗄️' },
   { href: '/advisor-kpis', label: 'Advisor KPIs', ico: '📊' },

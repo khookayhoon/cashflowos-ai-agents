@@ -10,6 +10,7 @@
 import Link from 'next/link'
 import type { SessionUser } from '@/lib/session-core'
 import { getRecords, type Rec } from '@/lib/records'
+import { activityChoices } from '@/lib/activities'
 import { getAdvisors } from '@/lib/advisors'
 import { getCarFunnel } from '@/lib/dealer/funnel'
 import { getOrders, getSales, todayKL, fmtDate } from '@/lib/dealer/data'
@@ -147,7 +148,7 @@ export default async function AdvisorDashboard({ user, previewOf }: { user: Sess
           <b>{leadTarget - leadsThisMonth}</b> more lead{leadTarget - leadsThisMonth === 1 ? '' : 's'} to key in this month.
         </p>
       ) : null}
-      {previewOf ? null : <AddLeadForm sources={LEAD_SOURCES} />}
+      {previewOf ? null : <AddLeadForm sources={LEAD_SOURCES} activities={activityChoices(records)} />}
 
       {/* ② Pipeline */}
       <FunnelBar title="My car sales pipeline" stages={funnel.stages} />

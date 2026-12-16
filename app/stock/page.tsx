@@ -17,7 +17,7 @@ import StockRolloverButton from '@/app/_components/StockRolloverButton'
 import { dmy } from '@/lib/fmt-date'
 import { groupOf, isModelGroup, MODEL_GROUPS, type ModelGroup } from '@/lib/model-defs'
 import { getModelGroupMap } from '@/lib/models'
-import { supabase } from '@/lib/supabase'
+import { type VariantRow, getVariantClearance, isOutCar, isFfsCar, daysInStock as daysOf, AGED as AGED_DAYS, OLD } from '@/lib/dealer/stock-variants'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,13 +33,10 @@ const longYm = (m: string) => `${MONTH[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 
 const shownType = (c: StockCar) => c.plan_type ?? 'Not set'
 const planPill = (t: string) => (/^CF/.test(t) ? 'paid' : /SWAP|D2D/.test(t) ? 'pending' : /^FDP$/.test(t) ? 'open' : TYPE_PILL[t === 'Ready stock' ? 'STOCK' : t === 'In transit' ? 'IN_TRANSIT' : 'FDP'] ?? '')
 
-const isOut = (c: StockCar) => !c.export_rco && !!c.tag && c.tag.kind !== 'order'
-const isFfs = (c: StockCar) => !c.rco && !isOut(c)
-const AGED = 90
-const todayMY = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
-// Days in stock: ready-stock cars only, counted from Toyota's outlet receipt date.
-const daysInStock = (c: StockCar, today = todayMY()) =>
-  c.type === 'STOCK' && c.receipt && c.receipt <= today ? Math.round((Date.parse(today) - Date.parse(c.receipt)) / 86400_000) : null
+const isOut = isOutCar
+const isFfs = isFfsCar
+const AGED = AGED_DAYS
+const daysInStock = (c: StockCar) => daysOf(c)
 const isAged = (c: StockCar) => (daysInStock(c) ?? 0) > AGED
 const onFloor = (c: StockCar) => c.type === 'STOCK'
 // Quick filters (?f=)
@@ -123,29 +120,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
 
   const [{ cars: nCars, nextCars: n1Cars, openBookings, outlets, allOutlets, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }, adv] = await Promise.all([getStockList(user), getAdvisors()])
   const groupMap = await getModelGroupMap()
-  // Sales (registered) in the last 90 days by model code — the selling rate for "days to clear".
-  const since90 = new Date(Date.now() + 8 * 3600_000 - 90 * 86400_000).toISOString().slice(0, 10)
-  // Counted per variant family = model code without its last letter, so a new version of the same
-  // variant (e.g. Yaris NSP151R-BHXGKE2D → …2F) keeps the earlier version's selling rate.
-  const family = (code: string) => code.trim().toUpperCase().slice(0, -1)
-  // Sales in three 30-day windows: [0] last 30 days, [1] days 31–60, [2] days 61–90 (by reg date).
-  const sold90 = new Map<string, [number, number, number]>()
-  const sold90Exact = new Map<string, number>()
-  const todayMs = Date.parse(todayMY())
-  for (let a = 0; ; a += 1000) {
-    const { data } = await supabase.from('dealer_sales').select('model_code,reg_date').gte('reg_date', since90).order('chassis_no').range(a, a + 999)
-    for (const r of data ?? []) {
-      const k = String(r.model_code ?? '').trim().toUpperCase()
-      if (!k || !r.reg_date) continue
-      const age = Math.floor((todayMs - Date.parse(r.reg_date)) / 86400_000)
-      const w = age < 30 ? 0 : age < 60 ? 1 : 2
-      const f = sold90.get(family(k)) ?? [0, 0, 0]
-      f[w]++
-      sold90.set(family(k), f)
-      sold90Exact.set(k, (sold90Exact.get(k) ?? 0) + 1)
-    }
-    if (!data || data.length < 1000) break
-  }
+  const variants = await getVariantClearance(tab === 'n' ? nCars : n1Cars, openBookings)
   const outletOpts = outlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allOutletOpts = allOutlets.map(o => ({ code: o.outlet_code, name: o.outlet_name }))
   const allCars = tab === 'n' ? nCars : n1Cars
@@ -305,45 +280,11 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
             </section>
 
             {(() => {
-              // Stock by variant (model code): free cars only (FFS), oldest first.
-              type V = { code: string; group: string; ffs: number; floor: number; aged: number; oldest: number | null; waiting: number; win: [number, number, number]; sold: number; soldExact: number }
-              const byCode = new Map<string, V>()
-              for (const c of allCars) {
-                if (!isFfs(c) || !c.model_code) continue
-                const k = c.model_code.trim().toUpperCase()
-                const win = sold90.get(family(k)) ?? [0, 0, 0]
-                const v = byCode.get(k) ?? { code: k, group: c.group, ffs: 0, floor: 0, aged: 0, oldest: null, waiting: 0, win, sold: win[0] + win[1] + win[2], soldExact: sold90Exact.get(k) ?? 0 }
-                v.ffs++
-                const d = daysInStock(c)
-                if (c.type === 'STOCK') v.floor++
-                if (d != null && d > AGED) v.aged++
-                if (d != null && (v.oldest == null || d > v.oldest)) v.oldest = d
-                byCode.set(k, v)
-              }
-              for (const b of openBookings) { const v = byCode.get(String(b.model_code ?? '').trim().toUpperCase()); if (v) v.waiting++ }
-              // Owner's formula (agreed 16 Dec 2026). Registrations only (orders can still fall through);
-              // waiting orders are NOT counted. No minimum pace, plus guards:
-              //   adjusted pace (cars/month) = 0.6 × registered last 30 days + 0.3 × days 31–60 + 0.1 × days 61–90
-              //   days to clear = FFS units ÷ adjusted pace × 30   (null = no sales in 90 days; shown "180+" above 180)
-              //   low sales = fewer than 3 registrations in 90 days → "check manually"
-              //   age wins  = any free car older than 180 days → "Aged and slow"
-              const OLD = 180
-              const paceOf = (v: V) => 0.6 * v.win[0] + 0.3 * v.win[1] + 0.1 * v.win[2]
-              const clearDays = (v: V): number | null => (paceOf(v) > 0 ? Math.round((v.ffs / paceOf(v)) * 30) : null)
-              const lowSales = (v: V) => v.sold < 3
-              // Most urgent first: no sales, then the longest days to clear, then the oldest car.
-              const urgency = (v: V) => clearDays(v) ?? Number.MAX_SAFE_INTEGER
-              const rows = [...byCode.values()].sort((a, b) => urgency(b) - urgency(a) || (b.oldest ?? -1) - (a.oldest ?? -1) || b.ffs - a.ffs)
-              const action = (v: V): { text: string; bad: boolean } => {
-                const d = clearDays(v)
-                if ((v.oldest ?? 0) > OLD) return { text: `Aged and slow — over ${OLD} days: clearance offer + SA incentive; offer swap / D2D out; hold new FDP for this variant`, bad: true }
-                if (v.sold === 0 || d == null) return { text: 'No sales in 3 months — push a clearance offer or swap / D2D out to an outlet that sells it', bad: true }
-                if ((v.oldest ?? 0) > AGED && d > 60) return { text: 'Aged and slow — clearance offer + SA incentive; offer swap / D2D out; hold new FDP for this variant', bad: true }
-                if (d > 90) return { text: 'Too much stock for the selling rate — hold / reduce next FDP; offer swap out', bad: true }
-                if ((v.oldest ?? 0) > AGED) return { text: 'Sell the oldest car first — feature it in content and give SAs a push', bad: true }
-                if (d > 45) return { text: 'Watch — promote in this month’s content and leads follow-up', bad: false }
-                return { text: 'Normal — sells within about a month', bad: false }
-              }
+              const rows = variants
+              const paceOf = (v: VariantRow) => v.pace
+              const clearDays = (v: VariantRow) => v.days
+              const lowSales = (v: VariantRow) => v.lowSales
+              const action = (v: VariantRow) => v.action
               const cell = (n: number) => (n ? n : <span className="muted">—</span>)
               return (
                 <>

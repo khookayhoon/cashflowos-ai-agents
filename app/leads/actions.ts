@@ -35,6 +35,14 @@ export async function addLead(_prev: LeadResult | null, form: FormData): Promise
   const next = clean(form.get('next'), 120)
   const follow = clean(form.get('follow_up'), 10)
   const notes = clean(form.get('notes'), 500)
+  const actRaw = clean(form.get('activity_id'), 12)
+  let activity_id: number | null = null
+  if (actRaw) {
+    const id = Number(actRaw)
+    const { data: act } = Number.isInteger(id) ? await supabase.from('records').select('id').eq('id', id).eq('category', 'activity').maybeSingle() : { data: null }
+    if (!act) return { ok: false, message: 'That activity no longer exists — pick another one.' }
+    activity_id = id
+  }
 
   if (!name) return { ok: false, message: 'Key in the customer’s name.' }
   if (!phone || phone.replace(/\D/g, '').length < 9) return { ok: false, message: 'Key in a valid phone number.' }
@@ -48,13 +56,14 @@ export async function addLead(_prev: LeadResult | null, form: FormData): Promise
     amount: 0,
     due_date: follow || null,
     notes: notes || null,
-    meta: { advisor, phone, model: model || null, source: source || null, next: next || null, keyed_in_by: user.email },
+    meta: { advisor, phone, model: model || null, source: source || null, next: next || null, activity_id, keyed_in_by: user.email },
   })
   if (error) return { ok: false, message: 'Could not save the lead: ' + error.message }
 
   await logActivity(user, 'lead_added', { advisor, name })
   revalidatePath('/')
   revalidatePath('/leads')
+  revalidatePath('/activities')
   return { ok: true, message: `Lead saved — ${name} is in ${advisor}’s list.` }
 }
 

@@ -12,20 +12,27 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
   { label: 'Overview', tabs: [
     { href: '/', label: 'Dashboard' },
   ] },
-  { label: 'Cars', tabs: [
-    { href: '/orders', label: 'Orders' },
-    { href: '/sales', label: 'Sales' },
-    { href: '/stock', label: 'Stock' },
-    { href: '/cash-in', label: 'Disbursement' },
+  // Follows the owner's process: activities → leads → orders + stock → sales (registration),
+  // then the after-registration work, then looking after customers.
+  { label: 'Get sales', tabs: [
+    { href: '/activities', label: 'Activities' },
+    { href: '/content', label: 'Content' },
     { href: '/leads', label: 'Leads' },
-    { href: '/customers', label: 'Customers' },
+    { href: '/orders', label: 'Orders' },
+    { href: '/stock', label: 'Stock' },
+    { href: '/sales', label: 'Sales' },
+  ] },
+  { label: 'After registration', tabs: [
     { href: '/tss', label: 'TSS' },
+    { href: '/cash-in', label: 'Disbursement' },
     { href: '/ssi-nps', label: 'SSI & NPS' },
     { href: '/insurance-renewal', label: 'Insurance Renewal' },
-    { href: '/activities', label: 'Activities' },
+  ] },
+  { label: 'Customers', tabs: [
+    { href: '/customers', label: 'Customers' },
+    { href: '/used-car', label: 'Used car' },
   ] },
   { label: 'Work', tabs: [
-    { href: '/content', label: 'Content' },
     { href: '/tasks', label: 'Tasks' },
   ] },
   { label: 'Robot', tabs: [

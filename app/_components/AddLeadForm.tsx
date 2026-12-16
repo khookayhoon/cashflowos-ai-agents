@@ -5,9 +5,10 @@
 import { useActionState, useEffect, useRef, useState } from 'react'
 import { addLead, type LeadResult } from '@/app/leads/actions'
 
-export default function AddLeadForm({ sources, advisors, startOpen = false }: {
+export default function AddLeadForm({ sources, advisors, activities = [], startOpen = false }: {
   sources: readonly string[]
   advisors?: string[] // only for non-advisors: who the lead belongs to
+  activities?: { id: number; label: string }[] // recent / current activities a lead can come from
   startOpen?: boolean
 }) {
   const [open, setOpen] = useState(startOpen)
@@ -48,6 +49,14 @@ export default function AddLeadForm({ sources, advisors, startOpen = false }: {
             {sources.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
+        {activities.length ? (
+          <label>From activity
+            <select name="activity_id" defaultValue="">
+              <option value="">— Not from an activity</option>
+              {activities.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+          </label>
+        ) : null}
         <label>Next step<input name="next" maxLength={120} placeholder="e.g. Test drive, send quotation" /></label>
         <label>Follow up by<input name="follow_up" type="date" /></label>
         <label className="wide">Notes<textarea name="notes" maxLength={500} rows={2} /></label>
