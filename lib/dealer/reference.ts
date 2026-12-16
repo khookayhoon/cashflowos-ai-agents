@@ -126,6 +126,11 @@ export function parseMasterReference(buf: Buffer | Uint8Array) {
   return { advisors: dedupe(advisors, r => r.short_name.toUpperCase()), models: dedupe(models, r => r.model_code), outlets: dedupe(outlets, r => r.outlet_code), hasOutletsTab: wb.SheetNames.some(n => n.trim().toLowerCase() === 'outlets') }
 }
 
+// Commission set-up from the Targets & Commitments sheet (Comm Rates / Comm Tiers / Comm Rules tabs).
+export type CommRate = { model_code: string | null; model_group: string | null; variant: string | null; base: number | null; accessories: number | null; max_discount: number | null; over_discount_pct: number | null }
+export type CommTier = { from: number; to: number | null; bonus: number | null }
+export type CommConfig = { rates: CommRate[]; tiers: CommTier[]; rules: Record<string, number | null> }
+
 export type ModelTargetRow = { year: number; month: number; model_group: string; sales_target: number | null; order_target: number | null; updated: string | null }
 
 export function parseTargets(buf: Buffer | Uint8Array) {
@@ -174,7 +179,43 @@ export function parseTargets(buf: Buffer | Uint8Array) {
       model.push({ year, month, model_group: group, sales_target: num(pick(r, m.idx('Sales Target'))), order_target: num(pick(r, m.idx('Order Target'))), updated: str(pick(r, m.idx('Updated'))) })
     }
   }
+  // Optional commission tabs (owner, 16 Dec 2026): Comm Rates · Comm Tiers · Comm Rules.
+  const has = (tab: string) => wb.SheetNames.some(n => n.trim().toLowerCase() === tab.toLowerCase())
+  let comm: CommConfig | null = null
+  if (has('Comm Rates')) {
+    const r = table(wb, 'Comm Rates', 'Model Code')
+    const rates: CommRate[] = []
+    for (const row of r.rows) {
+      const code = str(pick(row, r.idx('Model Code')))?.toUpperCase() ?? null
+      const group = str(pick(row, r.idx('Model')))
+      if (!code && !group) continue
+      rates.push({
+        model_code: code, model_group: group, variant: str(pick(row, r.idx('Variant'))),
+        base: num(pick(row, r.idx('Base (RM)'))), accessories: num(pick(row, r.idx('Accessories (RM)'))),
+        max_discount: num(pick(row, r.idx('Max Discount (RM)'))), over_discount_pct: num(pick(row, r.idx('Over-Discount Deduct %'))),
+      })
+    }
+    const tiers: CommTier[] = []
+    if (has('Comm Tiers')) {
+      const t = table(wb, 'Comm Tiers', 'From Cars')
+      for (const row of t.rows) {
+        const from = num(pick(row, t.idx('From Cars')))
+        if (from == null) continue
+        tiers.push({ from, to: num(pick(row, t.idx('To Cars'))), bonus: num(pick(row, t.idx('Bonus per Car (RM)'))) })
+      }
+    }
+    const rules: Record<string, number | null> = {}
+    if (has('Comm Rules')) {
+      const u = table(wb, 'Comm Rules', 'Rule')
+      for (const row of u.rows) {
+        const name = str(pick(row, u.idx('Rule')))
+        if (name) rules[name.toLowerCase()] = num(pick(row, u.idx('RM')))
+      }
+    }
+    comm = { rates, tiers, rules }
+  }
   return {
+    comm,
     model: dedupe(model, r => `${r.year}:${r.month}:${r.model_group.toLowerCase()}`),
     sa: dedupe(sa, r => `${r.year}:${r.month}:${r.short_name.toUpperCase()}`),
     outlet: dedupe(outlet, r => `${r.year}:${r.month}`),

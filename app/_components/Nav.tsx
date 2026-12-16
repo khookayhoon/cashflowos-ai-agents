@@ -27,6 +27,7 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/cash-in', label: 'Disbursement' },
     { href: '/ssi-nps', label: 'SSI & NPS' },
     { href: '/insurance-renewal', label: 'Insurance Renewal' },
+    { href: '/commission', label: 'Commission' },
   ] },
   { label: 'Customers', tabs: [
     { href: '/customers', label: 'Customers' },

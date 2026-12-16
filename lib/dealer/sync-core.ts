@@ -17,7 +17,7 @@ export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?:
 export type SyncSummary = {
   files: { name: string; kind: string | null; used: boolean; modifiedTime?: string }[]
   reference?: { advisors: number; models: number; outlets?: number } 
-  targets?: { sa: number; outlet: number; oap: number; model?: number }
+  targets?: { sa: number; outlet: number; oap: number; model?: number; commRates?: number }
   fdpPlan?: number
   sales?: number
   orders?: { active: number; closed: number; cancelled?: number }
@@ -249,7 +249,11 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
         await removeMissingYear(db, 'oap_targets', year, ['model'], t.oap.filter(r => r.year === year).map(r => [r.model]))
         if (t.model.length) await removeMissingYear(db, 'model_targets', year, ['month', 'model_group'], t.model.filter(r => r.year === year).map(r => [r.month, r.model_group]))
       }
-      summary.targets = { sa: t.sa.length, outlet: t.outlet.length, oap: t.oap.length, model: t.model.length }
+      // Commission rates / tiers / rules (one record, replaced on every sync).
+      if (t.comm) {
+        await upsertAll(db, 'records', [{ sync_key: 'comm_config', category: 'comm_config', title: 'Commission set-up', status: 'active', amount: 0, meta: { ...t.comm, synced_at: nowISO() } }], 'sync_key')
+      }
+      summary.targets = { sa: t.sa.length, outlet: t.outlet.length, oap: t.oap.length, model: t.model.length, commRates: t.comm?.rates.length ?? 0 }
     }
 
     // ── Sales → dealer_sales + Cash In + Customers ──

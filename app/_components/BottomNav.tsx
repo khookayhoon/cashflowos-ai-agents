@@ -25,6 +25,7 @@ const MORE: MoreTab[] = [
   { href: '/cash-in', label: 'Disbursement', ico: '🏦' },
   { href: '/ssi-nps', label: 'SSI & NPS', ico: '⭐' },
   { href: '/insurance-renewal', label: 'Insurance Renewal', ico: '🛡️' },
+  { href: '/commission', label: 'Commission', ico: '💰' },
   { href: '/customers', label: 'Customers', ico: '🧑‍🤝‍🧑' },
   { href: '/used-car', label: 'Used car', ico: '🚙' },
   { href: '/tasks', label: 'Tasks', ico: '✅' },
