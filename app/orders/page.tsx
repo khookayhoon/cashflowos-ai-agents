@@ -181,19 +181,24 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const board: OrderBoardEntry[] = boardSas.map(n => {
     const mine = rows.filter(o => adv.short(o.advisor_name) === n)
     const openMtd = mine.filter(isMtd).length
+    // Order = Open + Tagged + Converted + Cancelled. Tagged = still open but matched to a chassis no. or
+    // an FDP Seq#; Open = still open and not tagged yet.
+    const taggedMtd = mine.filter(o => isMtd(o) && !!carOf(o)).length
     const converted = (convRows as any[]).filter(r => inModel(r.model_code) && adv.short(r.advisor_name, r.advisor_code) === n).length
     const cancelled = (cancRows as any[]).filter(r => inModel(r.model_code) && adv.short(r.advisor_name) === n).length
     const commit = model ? null : (commits?.rows.find(r => r.short === n)?.orderCommitMtd ?? null)
+    // Open book = outstanding orders only (signed before this month, still not sold) — same as the Outstanding Orders box.
+    const old = mine.filter(o => !isMtd(o))
     return {
       sa: n,
       href: qs({ sa: sa === n ? null : n }),
-      month: { booked: openMtd + converted + cancelled, open: openMtd, converted, cancelled, commit, expected: commit != null ? Math.round((commit * day) / daysInMonth) : null },
+      month: { booked: openMtd + converted + cancelled, open: openMtd - taggedMtd, tagged: taggedMtd, converted, cancelled, commit, expected: commit != null ? Math.round((commit * day) / daysInMonth) : null },
       book: {
-        open: mine.length,
-        matched: mine.filter(o => !!carOf(o)).length,
-        aged: mine.filter(o => (o.aging ?? 0) > AGED).length,
-        oldest: mine.reduce<number | null>((m, o) => (o.aging != null && (m == null || o.aging > m) ? o.aging : m), null),
-        noLou: mine.filter(o => !o.lou && o.input.payment_type !== 'cash').length,
+        open: old.length,
+        matched: old.filter(o => !!carOf(o)).length,
+        aged: old.filter(o => (o.aging ?? 0) > AGED).length,
+        oldest: old.reduce<number | null>((m, o) => (o.aging != null && (m == null || o.aging > m) ? o.aging : m), null),
+        noLou: old.filter(o => !o.lou && o.input.payment_type !== 'cash').length,
       },
     }
   })
