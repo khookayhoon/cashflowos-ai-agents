@@ -838,3 +838,4 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .disb-ro { font-size: 12.5px; color: var(--t-dark-grey); }
 .dt-sub.timer { font-weight: 600; }
 .receipt-in { width: 190px; padding: 4px 6px; border: 1px solid var(--t-light-grey); border-radius: 6px; font: inherit; font-size: 12.5px; }
+.tss-advtabs { margin: 0 0 10px; }

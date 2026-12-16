@@ -84,6 +84,7 @@ export type Deal = {
   payment?: string | null; loan_check?: string | null; bank?: string | null
   trade_in?: string | null; budget?: string | null; timeline?: string | null
   td_date?: string | null; quote_date?: string | null; objection?: string | null; objection_note?: string | null
+  tss_offered?: string | null // 'yes' offered · 'taken' customer takes it · 'no' not yet
 }
 export const dealOf = (r: Rec): Deal => (r.meta?.deal && typeof r.meta.deal === 'object' ? r.meta.deal : {})
 

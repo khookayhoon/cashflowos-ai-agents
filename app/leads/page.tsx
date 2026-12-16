@@ -192,6 +192,7 @@ export default async function Leads({ searchParams }: { searchParams: Promise<{ 
     if (d.td_date) bits.push(`TD ${dmy(d.td_date)}`)
     if (d.quote_date) bits.push(`Quote ${dmy(d.quote_date)}`)
     if (d.objection && d.objection !== 'None') bits.push(`Objection: ${d.objection}`)
+    if (d.tss_offered) bits.push(d.tss_offered === 'taken' ? 'TSS: taking it' : d.tss_offered === 'yes' ? 'TSS offered' : 'TSS not offered yet')
     return bits.filter(Boolean).join(' · ')
   }
   // Orders signed this month that no lead points to (deals never keyed in as leads).

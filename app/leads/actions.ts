@@ -208,6 +208,7 @@ export async function saveLeadDeal(input: { id: number; deal: Record<string, str
     td_date: date('td_date'), quote_date: date('quote_date'),
     objection: t('objection', 40) && (OBJECTIONS as readonly string[]).includes(t('objection', 40)!) ? t('objection', 40) : null,
     objection_note: t('objection_note', 120),
+    tss_offered: oneOf('tss_offered', ['yes', 'taken', 'no']),
   }
   const meta: Record<string, any> = { ...(lead.meta ?? {}), deal, updated_by: user.email, updated_at: new Date().toISOString() }
   if (deal.loan_check === 'approved' && lead.meta?.deal?.loan_check !== 'approved') meta.loan_approved_at = new Date().toISOString()

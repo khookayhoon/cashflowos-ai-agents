@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { getRecords, rm, type Rec } from '@/lib/records'
 import Stat from '@/app/_components/Stat'
 import TssBoard from '@/app/_components/TssBoard'
+import TssAdvisorTabs from '@/app/_components/TssAdvisorTabs'
 import { requireUser } from '@/lib/auth'
 import { can } from '@/lib/roles'
 import { getSales, sameAdvisor, todayKL } from '@/lib/dealer/data'
@@ -119,6 +120,25 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
     })
     .sort((a, b) => orDate(b.r).localeCompare(orDate(a.r)))
 
+  // ── TSS chances (owner, 16 Dec 2026): cars registered within the last month with no TSS yet —
+  // the SA can still sell it before the 1st service. Window = 30 days after registration.
+  const WINDOW = 30
+  const tssChassis = new Set(records.filter(r => r.category === 'tss').map(r => String(r.meta?.chassis ?? '')).filter(Boolean))
+  const daysSince = (d: string) => Math.round((Date.parse(today) - Date.parse(d)) / 86400_000)
+  const chances = sales
+    .filter(s => s.reg_date && daysSince(s.reg_date) >= 0 && daysSince(s.reg_date) <= WINDOW && !tssChassis.has(s.chassis_no))
+    .map(s => ({ s, sa: adv.short(s.advisor_name, s.advisor_code), left: WINDOW - daysSince(s.reg_date!), group: groupOf(groupMap, s.model_code) }))
+    .sort((a, b) => a.left - b.left)
+  const chancesBySa = [...chances.reduce((m, c) => m.set(c.sa, [...(m.get(c.sa) ?? []), c]), new Map<string, typeof chances>())]
+    .map(([sa, cs]) => ({ sa, n: cs.length, soonest: Math.min(...cs.map(c => c.left)) }))
+    .sort((a, b) => b.n - a.n || (a.soonest ?? 99) - (b.soonest ?? 99))
+  // Cars sold this year with no TSS at all (any team), per model.
+  const noTssBy = new Map<string, number>()
+  for (const s of carsY) if (!tssChassis.has(s.chassis_no)) { const g = groupOf(groupMap, s.model_code); noTssBy.set(g, (noTssBy.get(g) ?? 0) + 1) }
+  const lostBySa = [...lost.reduce((m, x) => m.set(x.sa, [...(m.get(x.sa) ?? []), x]), new Map<string, typeof lost>())]
+    .map(([sa, xs]) => ({ sa, n: xs.length, rm: xs.reduce((t, x) => t + Number(x.r.amount || 0), 0) })).sort((a, b) => b.n - a.n || b.rm - a.rm)
+  const lostRm = lost.reduce((t, x) => t + Number(x.r.amount || 0), 0)
+
   const listed = show === 'service' ? serviceTss : show === 'excluded' ? excluded : show === 'all' ? thisYear : salesTss
   const tabs: [string, string, number][] = [
     ['sales', 'Sales team', salesTss.length],
@@ -135,16 +155,11 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
         only when the car was registered in {year}; Service TSS counts for any registration year.
       </p>
 
-      {/* Five KPI boxes — Toyota palette: black text, red only as the accent */}
-      <div className="tss-kpis">
-        <div className="tk tk-target">
-          <p className="tk-l">Toyota target</p>
-          <p className="tk-v">{target}%</p>
-          <p className="tk-s">Sales-team TSS ÷ cars sold</p>
-        </div>
+      {/* Five boxes (house style) */}
+      <div className="tss-kpis order-kpis">
         <div className={`tk${gapY != null && gapY < 0 ? ' tk-below' : ''}`}>
           <p className="tk-l">TSS ratio YTD</p>
-          <p className="tk-v">{pct(salesTss.length, carsY.length)}</p>
+          <p className="tk-v">{pct(salesTss.length, carsY.length)}<small> · target {target}%</small></p>
           <p className="tk-s">{salesTss.length} TSS / {carsY.length} cars{gapY != null ? ` · ${gapY >= 0 ? '+' : ''}${gapY} pts vs target` : ''}</p>
         </div>
         <div className={`tk${gapM != null && gapM < 0 ? ' tk-below' : ''}`}>
@@ -152,56 +167,61 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
           <p className="tk-v">{pct(tssM.length, carsM.length)}</p>
           <p className="tk-s">{tssM.length} TSS / {carsM.length} cars{gapM != null ? ` · ${gapM >= 0 ? '+' : ''}${gapM} pts vs target` : ''}</p>
         </div>
-        <Link href="#lost" className="tk tk-link">
-          <p className="tk-l">Our {year} car sales → TSS bought at Service</p>
-          <p className="tk-v">{toService.length}</p>
-          <p className="tk-s">{pct(toService.length, carsY.length)} of {carsY.length} cars sold · lost to Service</p>
+        <Link href="#chances" className={`tk tk-link${chances.length ? ' tk-below' : ''}`}>
+          <p className="tk-l">TSS chances open</p>
+          <p className="tk-v">{chances.length}<small> cars</small></p>
+          <p className="tk-s">registered in the last {WINDOW} days, no TSS yet{chances.length ? ` · ${chances.filter(c => c.left <= 7).length} close within 7 days` : ''}</p>
         </Link>
-        <Link href="/tss?show=excluded" className="tk tk-link">
-          <p className="tk-l">Sales TSS not counted ({excludedYears.length ? excludedYears.join(', ') : 'other years'})</p>
+        <Link href="#lost" className={`tk tk-link${toService.length ? ' tk-below' : ''}`}>
+          <p className="tk-l">Lost to Service</p>
+          <p className="tk-v">{toService.length}<small> · {rm(lostRm)}</small></p>
+          <p className="tk-s">our {year} cars whose TSS was sold at the Service counter</p>
+        </Link>
+        <Link href="/tss?show=excluded#receipts" className="tk tk-link">
+          <p className="tk-l">Not counted ({excludedYears.length ? excludedYears.join(', ') : 'other years'} cars)</p>
           <p className="tk-v">{excluded.length}</p>
-          <p className="tk-s">Cars registered {excludedYears.length ? `in ${excludedYears.join(', ')}` : 'in another year'}, TSS sold in {year}</p>
+          <p className="tk-s">Sales TSS on cars registered {excludedYears.length ? `in ${excludedYears.join(', ')}` : 'in another year'}</p>
         </Link>
       </div>
 
-      {seeAll && ranked.length ? (
-        <div className="grid">
-          <Stat label="🏆 Strongest YTD (most TSS)" value={bestY ? `${bestY.name} — ${bestY.tssY} TSS (${pct(bestY.tssY, bestY.carsY)})` : '—'} />
-          <Stat label="🏆 Strongest YTD %" value={bestPctY ? `${bestPctY.name} — ${pct(bestPctY.tssY, bestPctY.carsY)} (${bestPctY.tssY}/${bestPctY.carsY})` : '—'} />
-          <Stat label="⚠️ Weakest YTD (fewest TSS)" value={worstY ? `${worstY.name} — ${worstY.tssY} TSS (${pct(worstY.tssY, worstY.carsY)})` : '—'} yes />
-          <Stat label="⚠️ Weakest YTD %" value={worstPctY ? `${worstPctY.name} — ${pct(worstPctY.tssY, worstPctY.carsY)} (${worstPctY.tssY}/${worstPctY.carsY})` : '—'} yes />
-        </div>
-      ) : null}
+      <p className="rowlabel" id="chances">TSS chances · {chances.length} car{chances.length === 1 ? '' : 's'} registered in the last {WINDOW} days without TSS — sell it before the 1st service</p>
+      <section className="lb-card model-card">
+        <header className="lb-head">
+          <div className="lb-tabs"><span className="on lb-tab-static">CHANCES</span></div>
+          <span className="lb-title">Window closes {WINDOW} days after registration · soonest first</span>
+        </header>
+        {chances.length === 0 ? <p className="lb-note">No open chances — every car registered in the last {WINDOW} days has TSS. 👍</p> : (
+          <table className="tbl age-grid">
+            <thead><tr><th>Customer</th>{seeAll ? <th>SA</th> : null}<th>Car</th><th>Registered</th><th>Days left</th></tr></thead>
+            <tbody>
+              {chances.map(c => (
+                <tr key={c.s.chassis_no}>
+                  <td><b>{c.s.customer_name ?? '—'}</b><span className="dt-sub">{c.s.reg_no ?? c.s.chassis_no}</span></td>
+                  {seeAll ? <td>{c.sa}</td> : null}
+                  <td>{c.group}<span className="dt-sub">{c.s.model_code ?? '—'}</span></td>
+                  <td>{dmy(c.s.reg_date)}</td>
+                  <td className={c.left <= 7 ? 'neg' : ''}><b>{c.left}</b> day{c.left === 1 ? '' : 's'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
       <p className="rowlabel">By model — Sales-team TSS vs cars sold · all models {pct(salesTss.length, carsY.length)} YTD, {pct(tssM.length, carsM.length)} MTD</p>
       <TssBoard
         title="TSS by model"
         target={target}
-        entries={models.map(l => ({ key: l.name, name: l.name, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }))}
+        entries={models.map(l => ({ key: l.name, name: l.name, sub: noTssBy.get(l.name) ? `${noTssBy.get(l.name)} cars without TSS` : null, mtd: { tss: l.tssM, cars: l.carsM }, ytd: { tss: l.tssY, cars: l.carsY } }))}
       />
 
-      <p className="rowlabel">By advisor — Sales team · best TSS ratio (target {target}% of cars sold) · most TSS</p>
-      <div className="tss-boards">
-        <TssBoard
-          title="Best TSS ratio"
-          target={target}
-          columns={1}
-          me={seeAll ? null : adv.short(user.advisor_name)}
-          entries={advEntries}
-        />
-        <TssBoard
-          title="Most TSS sold"
-          target={target}
-          columns={1}
-          sortBy="count"
-          me={seeAll ? null : adv.short(user.advisor_name)}
-          entries={advEntries}
-        />
-      </div>
+      <p className="rowlabel">By advisor — Sales team · ratio (target {target}% of cars sold) · count · open chances</p>
+      <TssAdvisorTabs entries={advEntries} target={target} me={seeAll ? null : adv.short(user.advisor_name)} chances={chancesBySa} />
 
       {seeAll ? (
         <>
-          <p className="rowlabel" id="lost">Lost to Service — our {year} car sales whose customer bought TSS at the Service counter ({lost.length})</p>
+          <p className="rowlabel" id="lost">Lost to Service — our {year} car sales whose customer bought TSS at the Service counter ({lost.length} · {rm(lostRm)})</p>
+          {lostBySa.length ? <p className="cap" style={{ marginTop: -4 }}>By SA: {lostBySa.map(x => `${x.sa} ${x.n} (${rm(x.rm)})`).join(' · ')}</p> : null}
           {lost.length === 0 ? (
             <div className="empty">None — every TSS on our {year} cars was sold by the sales team.</div>
           ) : (
@@ -229,12 +249,13 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
         </>
       ) : null}
 
-      <p className="rowlabel">Every TSS receipt in the report — pick a list to check (the numbers above are built from these)</p>
+      <details className="fold" id="receipts" open={show !== 'sales'}>
+      <summary><b>Every TSS receipt in the report</b> — {thisYear.length} in {year}; the numbers above are built from these</summary>
       <p className="cap" style={{ marginTop: -4 }}>
         {tabs.map(([k, label, n], i) => (
           <span key={k}>
             {i ? ' · ' : ''}
-            {show === k ? <b>{label} ({n})</b> : <Link href={`/tss?show=${k}`}>{label} ({n})</Link>}
+            {show === k ? <b>{label} ({n})</b> : <Link href={`/tss?show=${k}#receipts`}>{label} ({n})</Link>}
           </span>
         ))}
       </p>
@@ -282,6 +303,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
           </tbody>
         </table>
       )}
+      </details>
     </div>
   )
 }

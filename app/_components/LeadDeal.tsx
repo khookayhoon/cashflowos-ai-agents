@@ -43,6 +43,9 @@ export default function LeadDeal({ id, deal, loanChecks, timelines, objections }
       </label>
       <label>Test drive date<input type="date" value={v.td_date ?? ''} onChange={set('td_date')} /></label>
       <label>Quotation sent<input type="date" value={v.quote_date ?? ''} onChange={set('quote_date')} /></label>
+      <label>TSS offered
+        <select value={v.tss_offered ?? ''} onChange={set('tss_offered')}><option value="">—</option><option value="yes">Yes — offered</option><option value="taken">Yes — customer takes it</option><option value="no">Not yet</option></select>
+      </label>
       <label>Main objection
         <select value={v.objection ?? ''} onChange={set('objection')}><option value="">—</option>{objections.map(o => <option key={o} value={o}>{o}</option>)}</select>
       </label>
