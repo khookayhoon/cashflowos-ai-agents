@@ -18,7 +18,8 @@ export type AdvisorRow = { short_name: string; full_name: string | null; toyota_
 export type ModelCodeRow = { model_code: string; model: string | null; variant: string | null; fdp_code: string | null; dashboard_group: string; status: string | null; notes: string | null }
 type Measures = { tss: number | null; ssi_outlet: number | null; ssi_sa: number | null; nps: number | null; ins_1st: number | null; ins_sub: number | null; updated: string | null }
 export type SaTargetRow = { year: number; month: number; short_name: string; sales_target: number | null; order_commit: number | null } & Measures
-export type OutletTargetRow = { year: number; month: number; sales: number | null; orders: number | null } & Measures
+// sales / orders = Hiewa's own targets; toyota_sales / toyota_orders = Toyota's targets for the outlet.
+export type OutletTargetRow = { year: number; month: number; sales: number | null; orders: number | null; toyota_sales: number | null; toyota_orders: number | null } & Measures
 export type OapRow = { year: number; model: string; model_group: string; oap: number | null; rap: number | null; updated: string | null }
 
 const str = (v: unknown) => { const s = v == null ? '' : String(v).trim(); return s === '' ? null : s }
@@ -30,12 +31,13 @@ const num = (v: unknown) => {
 const int = (v: unknown) => { const n = num(v); return n != null && Number.isInteger(n) ? n : null }
 
 // Find a tab (case-insensitive) and its header row (the first row containing `mustHave`).
-function table(wb: XLSX.WorkBook, tab: string, mustHave: string): { idx: (name: string) => number; rows: unknown[][] } {
+function table(wb: XLSX.WorkBook, tab: string, mustHave: string | string[]): { idx: (name: string) => number; rows: unknown[][] } {
   const name = wb.SheetNames.find(s => s.trim().toLowerCase() === tab.toLowerCase())
   if (!name) throw new Error(`Sheet tab "${tab}" not found (tabs: ${wb.SheetNames.join(', ')})`)
   const all = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: null, raw: true })
-  const h = all.findIndex(r => (r ?? []).some(c => String(c ?? '').trim().toLowerCase() === mustHave.toLowerCase()))
-  if (h < 0) throw new Error(`Tab "${tab}": header "${mustHave}" not found`)
+  const want = (Array.isArray(mustHave) ? mustHave : [mustHave]).map(x => x.toLowerCase())
+  const h = all.findIndex(r => (r ?? []).some(c => want.includes(String(c ?? '').trim().toLowerCase())))
+  if (h < 0) throw new Error(`Tab "${tab}": header "${want.join('" or "')}" not found`)
   const header = (all[h] ?? []).map(c => String(c ?? '').trim().toLowerCase())
   return {
     idx: (col: string) => header.indexOf(col.toLowerCase()),
@@ -142,12 +144,17 @@ export function parseTargets(buf: Buffer | Uint8Array) {
     sa.push({ year, month, short_name: short, sales_target: num(pick(r, s.idx('Sales Target'))), order_commit: num(pick(r, s.idx('Order Commit'))), ...measures(s, r) })
   }
 
-  const o = table(wb, 'Outlet', 'Sales')
+  // Outlet tab: Month | Toyota Sales | Hiewa Sales | Toyota Order | Hiewa Order (+ TSS, SSI… measures).
+  // Older sheets use plain "Sales" / "Order" for Hiewa's targets — still read.
+  const o = table(wb, 'Outlet', ['Sales', 'Hiewa Sales', 'Hiewa Sales Target', 'Toyota Sales', 'Toyota Sales Target'])
+  const col = (...names: string[]) => names.map(x => o.idx(x)).find(i => i >= 0) ?? -1
+  const cHs = col('Hiewa Sales', 'Hiewa Sales Target', 'Sales'), cHo = col('Hiewa Order', 'Hiewa Order Target', 'Order')
+  const cTs = col('Toyota Sales', 'Toyota Sales Target'), cTo = col('Toyota Order', 'Toyota Order Target')
   const outlet: OutletTargetRow[] = []
   for (const r of o.rows) {
     const year = int(pick(r, o.idx('Year'))), month = int(pick(r, o.idx('Month')))
     if (!year || !month || month < 1 || month > 12) continue
-    outlet.push({ year, month, sales: num(pick(r, o.idx('Sales'))), orders: num(pick(r, o.idx('Order'))), ...measures(o, r) })
+    outlet.push({ year, month, sales: num(pick(r, cHs)), orders: num(pick(r, cHo)), toyota_sales: num(pick(r, cTs)), toyota_orders: num(pick(r, cTo)), ...measures(o, r) })
   }
 
   const p = table(wb, 'OAP', 'OAP')

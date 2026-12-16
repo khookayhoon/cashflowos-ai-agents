@@ -69,28 +69,32 @@ export default async function TargetsPage() {
       </section>
 
       <section className="abox">
-        <header className="abox-h"><h2>Outlet — {year} monthly targets vs actual sales</h2></header>
+        <header className="abox-h"><h2>Outlet — {year} monthly targets</h2></header>
         <div className="abox-b flush tgt-wrap">
+          <p className="cap" style={{ margin: '10px 14px' }}>
+            Targets only — actual sales and orders are tracked on the Sales and Orders tabs. Sheet: <b>Targets &amp; Commitments › Outlet</b>, columns <b>Toyota Sales</b> · <b>Hiewa Sales</b> · <b>Toyota Order</b> · <b>Hiewa Order</b>.
+          </p>
           <table className="tbl">
-            <thead><tr><th>Month</th><th>Sales target</th><th>Actual</th><th>%</th><th>Order target</th><th>TSS</th><th>SSI Outlet</th><th>SSI SA</th><th>NPS</th><th>1st Y</th><th>Sub Y</th></tr></thead>
+            <thead><tr><th>Month</th><th>Toyota Sales Target</th><th>Hiewa Sales Target</th><th>Toyota Order Target</th><th>Hiewa Order Target</th><th>TSS</th><th>SSI Outlet</th><th>SSI SA</th><th>NPS</th><th>1st Y</th><th>Sub Y</th></tr></thead>
             <tbody>
               {MONTHS.map((name, i) => {
-                const r = outletBy.get(i + 1)
-                const actual = t.salesByMonth[i] ?? 0
-                const pct = r?.sales ? Math.round((actual / r.sales) * 100) : null
+                const r: any = outletBy.get(i + 1)
                 return (
                   <tr key={name} className={i + 1 === month ? 'cur' : ''}>
                     <td data-label="Month"><b>{name}</b></td>
-                    <td data-label="Sales target">{n(r?.sales)}</td>
-                    <td data-label="Actual">{i + 1 <= month ? actual : '—'}</td>
-                    <td data-label="%">{pct == null || i + 1 > month ? '—' : <span className={pct < 100 ? 'pct-behind' : 'pct-ok'}>{pct}%</span>}</td>
-                    <td data-label="Order target">{n(r?.orders)}</td>
+                    <td data-label="Toyota Sales Target">{n(r?.toyota_sales)}</td>
+                    <td data-label="Hiewa Sales Target">{n(r?.sales)}</td>
+                    <td data-label="Toyota Order Target">{n(r?.toyota_orders)}</td>
+                    <td data-label="Hiewa Order Target">{n(r?.orders)}</td>
                     <td data-label="TSS">{n(r?.tss)}</td><td data-label="SSI Outlet">{n(r?.ssi_outlet)}</td><td data-label="SSI SA">{n(r?.ssi_sa)}</td>
                     <td data-label="NPS">{n(r?.nps)}</td><td data-label="1st Y">{n(r?.ins_1st)}</td><td data-label="Sub Y">{n(r?.ins_sub)}</td>
                   </tr>
                 )
               })}
-              <tr className="total"><td><b>Year</b></td><td><b>{n(t.outlet.reduce((s, r) => s + Number(r.sales || 0), 0))}</b></td><td><b>{t.salesByMonth.reduce((s, x) => s + x, 0)}</b></td><td /><td><b>{n(t.outlet.reduce((s, r) => s + Number(r.orders || 0), 0))}</b></td><td colSpan={6} /></tr>
+              {(() => {
+                const sum = (k: string) => { const v = t.outlet.map((r: any) => r[k]).filter((x: any) => x != null); return v.length ? v.reduce((s: number, x: any) => s + Number(x), 0) : null }
+                return <tr className="total"><td><b>Year</b></td><td><b>{n(sum('toyota_sales'))}</b></td><td><b>{n(sum('sales'))}</b></td><td><b>{n(sum('toyota_orders'))}</b></td><td><b>{n(sum('orders'))}</b></td><td colSpan={6} /></tr>
+              })()}
             </tbody>
           </table>
         </div>

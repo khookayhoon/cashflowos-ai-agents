@@ -230,7 +230,16 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     if (tgtFile) {
       const t = parseTargets(tgtFile.data)
       await upsertAll(db, 'sa_targets', t.sa.map(r => ({ ...r, synced_at: nowISO() })), 'year,month,short_name')
-      await upsertAll(db, 'outlet_targets', t.outlet.map(r => ({ ...r, synced_at: nowISO() })), 'year,month')
+      // Toyota sales/order targets need two columns added once (supabase/outlet-toyota.sql). Until then,
+      // save the Hiewa targets without them instead of failing the whole sync.
+      const outletRows = t.outlet.map(r => ({ ...r, synced_at: nowISO() }))
+      try {
+        await upsertAll(db, 'outlet_targets', outletRows, 'year,month')
+      } catch (e: any) {
+        if (!/toyota_/.test(String(e?.message))) throw e
+        await upsertAll(db, 'outlet_targets', outletRows.map(({ toyota_sales, toyota_orders, ...r }) => r), 'year,month')
+        if (t.outlet.some(r => r.toyota_sales != null || r.toyota_orders != null)) summary.warnings.push('Toyota Sales / Toyota Order targets were not saved — run supabase/outlet-toyota.sql in Supabase once.')
+      }
       await upsertAll(db, 'oap_targets', t.oap.map(r => ({ ...r, synced_at: nowISO() })), 'year,model')
       if (t.model.length) await upsertAll(db, 'model_targets', t.model.map(r => ({ ...r, synced_at: nowISO() })), 'year,month,model_group')
       // rows removed from the sheet are removed here too (per year present in the sheet)

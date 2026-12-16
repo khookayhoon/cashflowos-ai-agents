@@ -77,6 +77,13 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         return null
       })
 
+  // Toyota's monthly order target for the outlet (Targets & Commitments › Outlet, "Toyota Order" column).
+  // select('*') so the page still works before that column exists.
+  const toyotaOrderTarget: number | null = isAdvisor
+    ? null
+    : await supabase.from('outlet_targets').select('*').eq('year', now.getUTCFullYear()).eq('month', now.getUTCMonth() + 1).maybeSingle()
+        .then(r => { const v = (r.data as any)?.toyota_orders; return v == null ? null : Number(v) }, () => null)
+
   // RCO# → the car carrying it in the Stock tab (prefer one that already has a chassis).
   type Car = { chassis: string | null; seq: string | null; ap: string | null }
   const carByRco = new Map<string, Car>()
@@ -156,7 +163,10 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
 
   // Aging by model (all open bookings): 0–30 · 31–60 · 61–90 · 90+ days.
   const BUCKETS: Array<[string, (d: number) => boolean]> = [['0–30', d => d <= 30], ['31–60', d => d > 30 && d <= 60], ['61–90', d => d > 60 && d <= 90], ['90+', d => d > 90]]
-  const ageGroups = [...new Set(withGroup.map(o => o.group))].sort((a, b) => withGroup.filter(o => o.group === b).length - withGroup.filter(o => o.group === a).length)
+  const ageGroups = [...new Set([...Object.keys(counts), ...withGroup.map(o => o.group)])]
+    .filter(g => g !== 'Others' && (g !== 'Unknown' || withGroup.some(o => o.group === g)))
+    .sort((a, b) => withGroup.filter(o => o.group === b).length - withGroup.filter(o => o.group === a).length || a.localeCompare(b))
+    .concat('Others') // Others always last, then the Total row
   const ageCell = (g: string, f: (d: number) => boolean) => withGroup.filter(o => o.group === g && f(o.aging ?? 0)).length
 
   // SA bookings board: this month (booked = still open + converted + cancelled) and the open book.
@@ -196,6 +206,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
 
   const matched = rows.filter(o => (isAdvisor ? !!o.matched_chassis : !!carOf(o))).length
   const aged = rows.filter(o => (o.aging ?? 0) > AGED).length
+  // Matched Stocks split: a chassis number vs only an FDP Seq# (car allocated, chassis not out yet).
+  const matchedChassis = isAdvisor ? 0 : rows.filter(o => !!carOf(o)?.chassis).length
+  const matchedSeq = isAdvisor ? 0 : rows.filter(o => { const c = carOf(o); return !!c && !c.chassis && !!c.seq }).length
   const canUpload = can.uploadProof(user.role)
 
   // Owner / Manager table — compact (no sideways scroll): RCO · Car · Customer · SA · Aging ·
@@ -341,30 +354,40 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         <div className="tss-page">
           {(() => {
             const t = situation?.total
-            const tgt = t?.mtdTarget ?? null
-            const expected = tgt != null ? Math.round((tgt * day) / daysInMonth) : null
+            const hiewa = t?.mtdTarget ?? null
             const booked = t?.mtd ?? mtd.length
+            const pctOf = (n: number, d: number | null) => (d ? Math.round((n / d) * 1000) / 10 : null)
+            const paceOf = (d: number | null) => (d != null ? Math.round((d * day) / daysInMonth) : null)
+            const toyota = toyotaOrderTarget
+            const hiewaPace = paceOf(hiewa), toyotaPace = paceOf(toyota)
+            const split = t ? `${t.mtdLeft} open · ${t.mtdSold} converted · ${t.mtdCancelled} cancelled` : `${mtd.length} open`
+            // Top 3 models by outstanding (carried-forward) orders.
+            const outBy = new Map<string, number>()
+            for (const o of outstanding) outBy.set(o.group, (outBy.get(o.group) ?? 0) + 1)
+            const top3 = [...outBy].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
             return (
               <div className="tss-kpis">
-                <div className="tk">
-                  <p className="tk-l">Booked in {monthName}</p>
-                  <p className="tk-v">{booked}</p>
-                  <p className="tk-s">{t ? `${t.mtdLeft} still open · ${t.mtdSold} converted to sales · ${t.mtdCancelled} cancelled` : `${mtd.length} still open`}</p>
+                <div className={`tk${toyotaPace != null && booked < toyotaPace ? ' tk-below' : ''}`}>
+                  <p className="tk-l">MTD Order vs Toyota Target</p>
+                  <p className="tk-v">{booked} / {toyota ?? '—'}{toyota ? <small> · {pctOf(booked, toyota)}%</small> : null}</p>
+                  <p className="tk-s">{toyota ? `${toyotaPace} expected by today · ${split}` : `Toyota order target not set yet · ${split}`}</p>
                 </div>
-                <div className={`tk${expected != null && booked < expected ? ' tk-below' : ''}`}>
-                  <p className="tk-l">vs {monthName} order target</p>
-                  <p className="tk-v">{booked} / {tgt ?? '—'}</p>
-                  <p className="tk-s">{tgt ? `${Math.round((booked / tgt) * 100)}% · ${expected} expected by today (day ${day} of ${daysInMonth})` : 'No order target in the sheet'}</p>
+                <div className={`tk${hiewaPace != null && booked < hiewaPace ? ' tk-below' : ''}`}>
+                  <p className="tk-l">MTD Order vs Hiewa Target</p>
+                  <p className="tk-v">{booked} / {hiewa ?? '—'}{hiewa ? <small> · {pctOf(booked, hiewa)}%</small> : null}</p>
+                  <p className="tk-s">{hiewa ? `${hiewaPace} expected by today (day ${day} of ${daysInMonth})` : 'No Hiewa order target in the sheet'}</p>
                 </div>
                 <div className="tk">
-                  <p className="tk-l">Outstanding</p>
+                  <p className="tk-l">Outstanding Orders</p>
                   <p className="tk-v">{outstanding.length}</p>
-                  <p className="tk-s">booked before {monthName}, not yet invoiced</p>
+                  <p className="tk-s">
+                    {top3.length ? <>Top: {top3.map(([g, n], i) => <span key={g}>{i ? ' · ' : ''}<Link href={qs({ model: g })} className="mb-link">{g}</Link> {n}</span>)}</> : `booked before ${monthName}, not yet invoiced`}
+                  </p>
                 </div>
                 <Link href={qs({ f: 'unmatched' })} className="tk tk-link">
-                  <p className="tk-l">Matched to a car</p>
+                  <p className="tk-l">Matched Stocks</p>
                   <p className="tk-v">{matched}</p>
-                  <p className="tk-s">of {rows.length} open bookings · {rows.length - matched} not matched</p>
+                  <p className="tk-s">{matchedChassis} with chassis no. · {matchedSeq} with Seq# only (no chassis yet) · {rows.length - matched} not matched</p>
                 </Link>
                 <Link href={qs({ f: 'aged' })} className={`tk tk-link${aged > 0 ? ' tk-below' : ''}`}>
                   <p className="tk-l">Aged &gt; {AGED} days</p>
@@ -395,6 +418,21 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                   </tr>
                 )
               })}
+              {(() => {
+                const sps = Object.values(supply ?? {})
+                const sum = (k: 'waiting' | 'free' | 'incoming') => sps.reduce((n, x: any) => n + (x?.[k] ?? 0), 0)
+                return (
+                  <tr className="age-total">
+                    <td data-label="Model"><b>Total</b></td>
+                    {BUCKETS.map(([l, f]) => {
+                      const n = withGroup.filter(o => f(o.aging ?? 0)).length
+                      return <td key={l} data-label={`${l} days`} className={l === '90+' && n ? 'neg' : ''}><b>{n || <span className="muted">—</span>}</b></td>
+                    })}
+                    <td data-label="Total"><b>{withGroup.length}</b></td>
+                    <td data-label="Supply" className="cap">{supply ? <>{sum('waiting')} waiting · {sum('free')} free + {sum('incoming')} incoming</> : '—'}</td>
+                  </tr>
+                )
+              })()}
             </tbody>
           </table>
         </div>
