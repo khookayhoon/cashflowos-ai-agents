@@ -37,7 +37,8 @@ export type StockCar = {
   customer: string | null        // null when hidden from this user
   sa: string | null              // advisor full name
   warning: string | null
-  // PDS / LSVM (owner, 17 Dec 2026) — ready-stock cars only, kept in records 'car_check:<chassis>'.
+  // PDS / LSVM (owner, 17 Dec 2026) — every car in the list (swap/D2D out cars are already gone);
+  // kept in records 'car_check:<chassis>', or 'car_check:<car_key>' before a chassis is assigned.
   pds: { on: string; by: string | null } | null
   lsvm: { on: string; by: string | null } | null
   under_reg: boolean          // booking Status "Registered" (registered / registering) or STM JPJ Reg = Y
@@ -311,8 +312,7 @@ export async function getStockList(user: SessionUser): Promise<{
   const regStatus = new Set(statusRows.map(r => up(r.rco_no)))
   const todayStr = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
   for (const c of everything) {
-    if (c.type !== 'STOCK' || !c.chassis) continue
-    const k = checkOf.get(c.chassis) as any
+    const k = ((c.chassis && checkOf.get(c.chassis)) || checkOf.get(c.car_key.toUpperCase())) as any
     c.pds = k?.pds_on ? { on: k.pds_on, by: k.pds_by ?? null } : null
     c.lsvm = k?.lsvm_on ? { on: k.lsvm_on, by: k.lsvm_by ?? null } : null
     c.under_reg = !!c.rco && (regStatus.has(up(c.rco)) || !!orderOf.get(up(c.rco))?.jpj_reg)

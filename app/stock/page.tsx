@@ -87,9 +87,9 @@ function CarTable({ rows, canTag, canCheck, openBookings, outlets, allOutlets, s
               <td data-label="Seq #">{c.seq ?? '—'}</td>
               <td data-label="Chassis">{c.chassis ?? <span className="muted">Not assigned yet</span>}</td>
               <td data-label="Days in stock">{days == null ? <span className="muted">—</span> : <span className={days > AGED ? 'neg' : ''}><b>{days}</b> days</span>}</td>
-              <td data-label="PDS / LSVM">{c.type === 'STOCK' && c.chassis
-                ? <CarCheckCell chassis={c.chassis} pds={c.pds} lsvm={c.lsvm} lsvmDue={(days ?? 0) > AGED} alert={c.check_alert} canEdit={canCheck} />
-                : <span className="muted">—</span>}</td>
+              <td data-label="PDS / LSVM">{out
+                ? <span className="muted">—</span>
+                : <CarCheckCell chassis={c.chassis ?? c.car_key} pds={c.pds} lsvm={c.lsvm} lsvmDue={(days ?? 0) > AGED} alert={c.check_alert} canEdit={canCheck} />}</td>
               <td data-label="Dates" className="dt-dates">
                 {c.ap ? <span>AP {fmtDate(c.ap)}</span> : null}
                 {c.di ? <span>DI {fmtDate(c.di)}</span> : null}

@@ -150,9 +150,10 @@ export async function markHiewaRequested(rcoNo: string): Promise<TagResult> {
 // (category 'car_check', sync_key 'car_check:<chassis>'). LSVM needs PDS first.
 export async function setCarCheck(input: { chassis: string; kind: 'pds' | 'lsvm'; on: boolean }): Promise<TagResult> {
   const user = await requireUser(['owner', 'manager', 'executive'])
-  const chassis = clean(input?.chassis, 30).toUpperCase()
+  // The chassis, or the car's key (month:seq) when no chassis is assigned yet.
+  const chassis = clean(input?.chassis, 80).toUpperCase()
   const kind = input?.kind
-  if (!/^[A-Z0-9]{8,25}$/.test(chassis)) return { ok: false, message: 'Unknown car.' }
+  if (!/^[A-Z0-9:_\-.|/ ]{3,80}$/.test(chassis)) return { ok: false, message: 'Unknown car.' }
   if (kind !== 'pds' && kind !== 'lsvm') return { ok: false, message: 'Unknown check.' }
   const key = `car_check:${chassis}`
   const { data: prev } = await supabase.from('records').select('meta').eq('sync_key', key).maybeSingle()
