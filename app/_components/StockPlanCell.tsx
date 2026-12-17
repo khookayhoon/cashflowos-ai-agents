@@ -1,17 +1,24 @@
 'use client'
 
-// Stock tab › Type cell for a NEW car (not in the owner's FDP N sheet). Owner/Manager pick
-// Type, From (outlet code) and Month. Month starts at the month the car arrived.
+// Stock tab › Type cell (owner, 17 Dec 2026 — moved from the FDP N sheet into KKH OS).
+// Shows the car's Type (FDP / SWAP / D2D, with CF- added automatically for earlier months).
+// "auto" = worked out from Toyota's report; Owner/Manager can Edit it (Type, From outlet, Month).
+// A car added by hand (not in any Toyota report) can be removed here too.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { setCarPlan, clearCarPlan, type TagResult } from '@/app/stock/actions'
+import { setCarPlan, clearCarPlan, removeManualCar, type TagResult } from '@/app/stock/actions'
 import { PLAN_TYPES } from '@/lib/plan-types'
 
-export default function StockPlanCell({ carKey, current, defaultMonth, outlets }: {
+const pillOf = (t: string) => (/^CF/.test(t) ? 'paid' : /SWAP|D2D/.test(t) ? 'pending' : 'open')
+
+export default function StockPlanCell({ carKey, current, shown, auto, defaultMonth, outlets, manualKey }: {
   carKey: string
   current: { type: string | null; from: string | null; month: string | null } | null
+  shown?: string | null      // what to display, e.g. CF-SWAP
+  auto?: boolean             // true = from Toyota's report, not set in KKH OS
   defaultMonth: string | null
   outlets: { code: string; name: string | null }[]
+  manualKey?: string | null  // hand-added car → can be removed
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -30,10 +37,13 @@ export default function StockPlanCell({ carKey, current, defaultMonth, outlets }
   })
 
   if (!open) {
-    return current?.type ? (
+    const label = shown ?? current?.type ?? null
+    return label ? (
       <span className="stag">
-        <span className="pill pending" title="Set in KKH OS">{current.type}</span>
+        <span className={`pill ${pillOf(label)}`} title={auto ? 'From Toyota’s report — Edit if it’s a Swap or D2D' : manualKey ? 'Added by hand in KKH OS' : 'Set in KKH OS'}>{label}</span>
         <button type="button" className="linkbtn" onClick={() => setOpen(true)}>Edit</button>
+        {manualKey ? <button type="button" className="linkbtn" disabled={pending} onClick={() => { if (confirm('Remove this hand-added car from the stock list?')) run(() => removeManualCar(manualKey)) }}>Remove</button> : null}
+        {msg && !msg.ok ? <span className="err">{msg.message}</span> : null}
       </span>
     ) : (
       <button type="button" className="btn sm plan-set" onClick={() => setOpen(true)}>Set type…</button>
@@ -54,8 +64,9 @@ export default function StockPlanCell({ carKey, current, defaultMonth, outlets }
       <div className="stag-btns">
         <button type="submit" className="btn sm" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
         <button type="button" className="btn sm ghost" onClick={() => setOpen(false)}>Cancel</button>
-        {current?.type ? <button type="button" className="linkbtn" disabled={pending} onClick={() => run(() => clearCarPlan(carKey))}>Clear</button> : null}
+        {!auto && !manualKey ? <button type="button" className="linkbtn" disabled={pending} onClick={() => run(() => clearCarPlan(carKey))} title="Go back to what Toyota’s report says">Reset to Toyota</button> : null}
       </div>
+      <span className="dt-sub">CF- is added by itself when the month is before this month.</span>
       {msg && !msg.ok ? <span className="err">{msg.message}</span> : null}
     </form>
   )

@@ -57,7 +57,6 @@ export async function setCarPlan(input: { carKey: string; type: string; from: st
   const { cars, nextCars, allOutlets } = await getStockList(user)
   const car = [...cars, ...nextCars].find(c => c.car_key === input.carKey)
   if (!car) return { ok: false, message: 'That car is no longer in the stock list — refresh the page.' }
-  if (car.plan_source === 'sheet') return { ok: false, message: 'This car is in your FDP N sheet — change it there.' }
   const from = clean(input?.from, 20).toUpperCase()
   if (!allOutlets.some(o => o.outlet_code.toUpperCase() === from)) return { ok: false, message: 'Choose the outlet it came from.' }
   const { error } = await supabase.from('car_plan').upsert({ car_key: car.car_key, in_type: type, from_code: from, month, chassis_no: car.chassis, set_by: user.email, set_at: new Date().toISOString() }, { onConflict: 'car_key' })
@@ -169,4 +168,53 @@ export async function setCarCheck(input: { chassis: string; kind: 'pds' | 'lsvm'
   revalidatePath('/stock')
   revalidatePath('/')
   return { ok: true, message: input.on ? `${kind.toUpperCase()} ticked.` : `${kind.toUpperCase()} unticked.` }
+}
+
+// ── Cars added by hand (owner, 17 Dec 2026 — replaces the FDP N sheet's extra rows) ─────────
+// A D2D car bought from another dealer, or a car pending transfer with only a Seq#, that no Toyota
+// report shows yet. Stored in records (category 'manual_car'). When Toyota's report later shows the
+// same chassis (or month + Seq#), the Stock tab uses Toyota's row and carries the Type / From over.
+export async function addManualCar(input: { type: string; from: string; month: string; seq: string; model_code: string; colour: string; chassis: string; rco_no: string }): Promise<TagResult> {
+  const user = await requireUser([...TAGGERS])
+  const type = clean(input?.type, 10).toUpperCase()
+  if (!(PLAN_TYPES as readonly string[]).includes(type)) return { ok: false, message: 'Choose a type.' }
+  const month = clean(input?.month, 7)
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return { ok: false, message: 'Choose the month.' }
+  const seq = clean(input?.seq, 12)
+  const chassis = clean(input?.chassis, 25).toUpperCase()
+  if (!seq && !chassis) return { ok: false, message: 'Key in the Seq# or the chassis.' }
+  if (chassis && !/^[A-Z0-9]{8,25}$/.test(chassis)) return { ok: false, message: 'That chassis number doesn’t look right.' }
+  const model = clean(input?.model_code, 30).toUpperCase()
+  const rco = clean(input?.rco_no, 20).toUpperCase()
+  const { allOutlets } = await getStockList(user)
+  const from = clean(input?.from, 20).toUpperCase()
+  if (!allOutlets.some(o => o.outlet_code.toUpperCase() === from)) return { ok: false, message: 'Choose the outlet it comes from.' }
+  let customer: string | null = null, sa: string | null = null, orderModel: string | null = null
+  if (rco) {
+    const { data: o } = await supabase.from('dealer_orders').select('customer_name,advisor_name,model_code').eq('rco_no', rco).maybeSingle()
+    if (!o) return { ok: false, message: `Booking ${rco} isn’t in STM.` }
+    customer = o.customer_name; sa = o.advisor_name; orderModel = o.model_code
+  }
+  if (!model && !orderModel) return { ok: false, message: 'Key in the model code (or a booking that has one).' }
+  const key = seq ? `${month}:${seq}` : `CH:${chassis}`
+  const { error } = await supabase.from('records').upsert({
+    sync_key: `manual_car:${key}`, category: 'manual_car', title: seq ? `Seq ${seq}` : chassis, status: 'active', amount: 0,
+    meta: { key, in_type: type, from_code: from, month, seq: seq || null, model_code: model || orderModel, colour: clean(input?.colour, 10).toUpperCase() || null, chassis: chassis || null, rco_no: rco || null, customer, sa, added_by: user.name ?? user.email, added_at: new Date().toISOString() },
+  }, { onConflict: 'sync_key' })
+  if (error) return { ok: false, message: `Could not save: ${error.message}` }
+  await logActivity(user, 'manual_car_add', { key, type, from, rco: rco || null })
+  revalidatePath('/stock')
+  return { ok: true, message: 'Car added.' }
+}
+
+export async function removeManualCar(syncKey: string): Promise<TagResult> {
+  const user = await requireUser([...TAGGERS])
+  const key = clean(syncKey, 120)
+  if (!key.startsWith('manual_car:')) return { ok: false, message: 'Unknown car.' }
+  const { data, error } = await supabase.from('records').delete().eq('sync_key', key).select('sync_key')
+  if (error) return { ok: false, message: `Could not remove: ${error.message}` }
+  if (!data?.length) return { ok: false, message: 'Already removed — refresh.' }
+  await logActivity(user, 'manual_car_remove', { key })
+  revalidatePath('/stock')
+  return { ok: true, message: 'Removed.' }
 }

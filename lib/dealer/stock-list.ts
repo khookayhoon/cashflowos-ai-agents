@@ -50,7 +50,8 @@ export type StockCar = {
   from_name: string | null       // its display name (Master Reference › Outlets)
   plan_type: string | null       // owner's FDP N sheet › In (FDP, CF-FDP, SWAP, D2D, CF-D2D)
   plan_month: string | null      // owner's FDP N sheet › Month, as 'YYYY-MM'
-  plan_source: 'sheet' | 'kkh' | null // where Type/From/Month came from; null = new car, not set yet
+  plan_source: 'auto' | 'kkh' | 'manual' | null // Type/From/Month: auto from Toyota, set in KKH OS, or a hand-added car
+  manual_key?: string | null // records sync_key of a hand-added car (manual_car:…)
 }
 
 export type OpenBooking = { rco_no: string; rco_date: string | null; model_code: string | null; colour: string | null; opt_accy: string | null; customer_name: string | null; advisor_name: string | null }
@@ -87,7 +88,7 @@ export const OWN_OUTLET = '331'
 
 export type OutCar = { key: string; kind: 'Swap out' | 'D2D out'; seq: string | null; chassis: string | null; model_code: string | null; group: ModelGroup | 'Unknown'; colour: string | null; to_code: string | null; to_name: string | null; source: 'Toyota' | 'Your sheet' | 'KKH OS'; note: string | null; tag_key?: string | null /* KKH OS tag — removing it cancels the transfer */ }
 export type SoldCar = { chassis: string; model_code: string | null; group: ModelGroup | 'Unknown'; customer: string | null; advisor_name: string | null; reg_date: string | null; invoice_date: string | null; plan_type: string | null; from_code: string | null }
-export type Accounting = { sheetRows: number; inList: number; manual: number; out: number; sold: number; notInSheet: number }
+export type Accounting = { auto: number; kkh: number; manual: number; notSet: number; out: number; sold: number }
 
 /** Months as 'YYYY-MM'. */
 export const nextYm = (m: string) => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}` }
@@ -104,15 +105,16 @@ export async function getStockList(user: SessionUser): Promise<{
   const month = saved && saved <= calendarMonth ? saved : calendarMonth
   const needsRollover = calendarMonth > month
   const nextMonth = nextYm(month)
-  const [map, stock, alloc, tags, openOrders, outletRows, planRows, carPlans, salesRows, checkRows, statusRows] = await Promise.all([
+  const [map, stock, alloc, tags, openOrders, outletRows, manualRows, manualOutRows, carPlans, salesRows, checkRows, statusRows] = await Promise.all([
     getModelGroupMap(),
     all<any>((a, b) => supabase.from('dealer_stock').select('stock_key,stock_type,fdp_month,fdp_seq,ap_date,di_date,outlet_receipt_date,model_code,chassis_no,ext_colour,opt_accy,model_year,rco_no').eq('active', true).order('stock_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_allocations').select('alloc_key,fdp_type,fdp_seq,allocation_plan_date,di_date,model_code,chassis_no,colour,opt_accy,rco_no,remarks').eq('active', true).order('alloc_key').range(a, b)),
     all<StockTag>((a, b) => supabase.from('stock_tags').select('car_key,kind,rco_no,outlet,note,tagged_by,tagged_at').order('car_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_orders').select('rco_no,rco_date,model_code,ext_colour,opt_accy,customer_name,advisor_name,matched_chassis,jpj_reg').eq('active', true).order('rco_no').range(a, b)),
     all<Outlet>((a, b) => supabase.from('outlets').select('outlet_code,outlet_name').order('outlet_code').range(a, b)),
-    all<any>((a, b) => supabase.from('fdp_plan').select('*').order('plan_key').range(a, b)),
-    all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month').order('car_key').range(a, b)),
+    all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'manual_car').order('id').range(a, b)),
+    all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'manual_out').order('id').range(a, b)),
+    all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month,chassis_no').order('car_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,rco_no,model_code,customer_name,advisor_name,reg_date,invoice_date').gte('invoice_date', `${Number(month.slice(0, 4)) - 1}-01-01`).order('chassis_no').range(a, b)),
     all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'car_check').order('id').range(a, b)),
     all<any>((a, b) => supabase.from('order_inputs').select('rco_no,order_status').eq('order_status', 'registered').order('rco_no').range(a, b)),
@@ -161,107 +163,90 @@ export async function getStockList(user: SessionUser): Promise<{
   const cars = build((t, m) => t === 'STOCK' || t === 'IN_TRANSIT' || m === month, month)
   const nextCars = build((t, m) => t === 'FDP' && m === nextMonth, nextMonth)
 
-  // From: Toyota's SWAP_IN rows say 'Swapped with <outlet code>' (same month + seq as the car).
+  // ── Type / From / Month (owner, 17 Dec 2026: moved from the FDP N sheet into KKH OS) ──
+  //   1. Set in KKH OS (Stock › Type cell)                          → plan_source 'kkh'
+  //   2. Else from Toyota: SWAP_IN row = SWAP from the outlet in its "Swapped with <code>" remark,
+  //      anything else = our own FDP (from 331); Month = Toyota's FDP month   → plan_source 'auto'
+  //   CF- is added below for anything from an earlier month. D2D is never in Toyota's reports, so
+  //   D2D (and swaps Toyota already relabelled as FDP) must be set in KKH OS.
   const swapFrom = new Map<string, string>()
   for (const a of alloc) {
     if (up(a.fdp_type) !== 'SWAP_IN') continue
     const code = String(a.remarks ?? '').match(/swapped\s+with\s+([A-Z0-9]+)/i)?.[1]
     if (code) swapFrom.set(keyOf(ym(a.allocation_plan_date), a.fdp_seq, ''), up(code))
   }
-  void swapFrom // Toyota's swap remark is shown in the swap list; From is the owner's call
-
-  // Owner's own "FDP N" sheet wins for Type / Month / From — matched by chassis, else Seq#.
-  // N-month cars prefer the "FDP N" tab, next-month cars the "FDP N+1" tab.
-  const MONS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
-  const toYm = (label: string | null, ref: string) => {
-    const i = MONS.indexOf(up(label).slice(0, 3))
-    if (i < 0) return null
-    const [ry, rm] = ref.split('-').map(Number)
-    const y = i + 1 > rm + 1 ? ry - 1 : i + 1 === 1 && rm === 12 ? ry + 1 : ry // Jan seen in Dec = next year; later months = last year
-    return `${y}-${String(i + 1).padStart(2, '0')}`
-  }
-  const isN1 = (tab: string) => /n\s*\+\s*1/i.test(tab)
-  const index = (rows: any[]) => ({ ch: new Map(rows.filter(r => r.chassis_no).map(r => [up(r.chassis_no), r])), seq: new Map(rows.filter(r => r.seq).map(r => [String(r.seq).trim(), r])) })
-  const nIdx = index(planRows.filter(r => !isN1(r.tab))), n1Idx = index(planRows.filter(r => isN1(r.tab)))
-  const apply = (list: StockCar[], first: ReturnType<typeof index>, second: ReturnType<typeof index>, ref: string) => {
-    for (const c of list) {
-      const p = (c.chassis && (first.ch.get(c.chassis) ?? second.ch.get(c.chassis))) || (c.seq && (first.seq.get(String(c.seq).trim()) ?? second.seq.get(String(c.seq).trim()))) || null
-      if (!p) {
-        // Not in the sheet: Owner/Manager's choice in KKH OS, else blank (Month = month it arrived).
-        const k = kkhPlan.get(c.car_key)
-        if (k) {
-          c.plan_source = 'kkh'
-          c.plan_type = k.in_type ?? null
-          c.plan_month = k.month ?? null
-          if (k.from_code) { c.from_code = up(k.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
-        }
-        continue
-      }
-      matchedPlan.add(p.plan_key)
-      c.plan_source = 'sheet'
-      c.plan_type = p.in_type ?? null
-      c.plan_month = toYm(p.month_label, ref)
-      if (p.from_code) { c.from_code = up(p.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
-    }
-  }
+  const baseType = (t: string | null | undefined) => up(t).replace(/^CF-/, '') || null
+  const setFrom = (c: StockCar, code: string | null) => { if (code) { c.from_code = up(code); c.from_name = outletName.get(c.from_code) || c.from_code } }
   const kkhPlan = new Map(carPlans.map(r => [r.car_key, r]))
-  const matchedPlan = new Set<string>()
-  apply(cars, nIdx, n1Idx, month)
-  apply(nextCars, n1Idx, nIdx, nextMonth)
+  // Cars added by hand (not in any Toyota report: D2D / pending transfer) — records 'manual_car'.
+  const manuals = manualRows.map(r => ({ ...(r.meta ?? {}), sync_key: r.sync_key }))
+  const manualByCh = new Map(manuals.filter(m => m.chassis).map(m => [up(m.chassis), m]))
+  const manualBySeq = new Map(manuals.filter(m => m.seq && m.month).map(m => [`${m.month}:${String(m.seq).trim()}`, m]))
+  const matchedManual = new Set<string>()
+  const acc: Accounting = { auto: 0, kkh: 0, manual: 0, notSet: 0, out: 0, sold: 0 }
+  for (const list of [cars, nextCars]) for (const c of list) {
+    const k = kkhPlan.get(c.car_key)
+    // A hand-added car that now shows up in Toyota's report: carry its Type / From over.
+    const m = (c.chassis && manualByCh.get(c.chassis)) || (c.month && c.seq && manualBySeq.get(`${c.month}:${String(c.seq).trim()}`)) || null
+    if (m) matchedManual.add(m.sync_key)
+    if (k?.in_type) {
+      c.plan_source = 'kkh'; c.plan_type = baseType(k.in_type); c.plan_month = k.month ?? c.month; setFrom(c, k.from_code)
+    } else if (m?.in_type) {
+      c.plan_source = 'kkh'; c.plan_type = baseType(m.in_type); c.plan_month = m.month ?? c.month; setFrom(c, m.from_code)
+    } else {
+      c.plan_source = 'auto'
+      const sf = c.type === 'SWAP_IN' ? swapFrom.get(keyOf(c.month, c.seq, '')) ?? null : null
+      c.plan_type = c.type === 'SWAP_IN' ? 'SWAP' : 'FDP'
+      c.plan_month = c.month
+      setFrom(c, c.type === 'SWAP_IN' ? sf : OWN_OUTLET)
+    }
+    if (list === cars) acc[c.plan_source === 'kkh' ? 'kkh' : 'auto']++
+  }
 
-  // Every row of the owner's sheet must be accounted for: in the list, out (swap/D2D), sold, or
-  // a manual car that no Toyota report shows (D2D bought on credit) — those join the list.
+  // Hand-added cars still not in any Toyota report join the list (unless registered or marked out).
   const soldChassis = new Set(salesRows.map(s => up(s.chassis_no)))
-  // A sheet row whose booking is registered (in the Sales Register, or STM "JPJ Reg" = Y) is done — not stock.
+  // A booking that is registered (in the Sales Register, or STM "JPJ Reg" = Y) is done — not stock.
   const soldRco = new Set(salesRows.map(s => up(s.rco_no)).filter(Boolean))
   const orderOf = new Map(openOrders.map(o => [up(o.rco_no), o]))
   const isRegisteredRco = (rco: string | null) => !!rco && (soldRco.has(up(rco)) || !!orderOf.get(up(rco))?.jpj_reg)
-  const toyotaOutSeq = new Map(alloc.filter(a => up(a.fdp_type) === 'SWAP_OUT').map(a => [String(a.fdp_seq).trim(), a]))
-  const outCode = (loc: string | null) => { const c = up(loc).split(/[\/\\\s]/)[0]; return c && c !== OWN_OUTLET && c !== 'IQH' ? c : null }
   const sheetOut: OutCar[] = []
-  const acc: Accounting = { sheetRows: 0, inList: 0, manual: 0, out: 0, sold: 0, notInSheet: 0 }
-  const addManual = (rows: any[], list: StockCar[], ref: string, countIt: boolean) => {
-    for (const p of rows) {
-      if (countIt) acc.sheetRows++
-      if (matchedPlan.has(p.plan_key)) { if (countIt) acc.inList++; continue }
-      if (p.chassis_no && soldChassis.has(up(p.chassis_no))) { if (countIt) acc.sold++; continue }
-      if (isRegisteredRco(p.rco_no)) { if (countIt) acc.sold++; continue }
-      const to = /^(swap|d2d)/i.test(p.status ?? '') ? outCode(p.location) : null
-      if (to || (p.seq && toyotaOutSeq.has(String(p.seq).trim()))) {
-        if (countIt) acc.out++
-        if (to) sheetOut.push({ key: `S:${p.plan_key}`, kind: /d2d/i.test(p.status ?? '') ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no, model_code: p.model_code, group: groupOf(map, p.model_code), colour: p.colour, to_code: to, to_name: outletName.get(to) ?? null, source: 'Your sheet', note: p.status })
-        continue
-      }
-      // Marked D2D / swap out in KKH OS (Stock tab) → it has left: show it under Swap / D2D out, not as stock.
-      const m = toYm(p.month_label, ref) ?? ref
-      const outTag = tagOf.get(keyOf(m, p.seq, `SHEET:${p.plan_key}`)) ?? (p.seq ? tags.find(t => t.kind !== 'order' && t.car_key.endsWith(`:${String(p.seq).trim()}`)) : undefined)
-      if (outTag && outTag.kind !== 'order') {
-        if (countIt) acc.out++
-        const oc = outTag.outlet ? up(outTag.outlet) : null
-        sheetOut.push({ key: `K:${outTag.car_key}`, kind: outTag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no ? up(p.chassis_no) : null, model_code: p.model_code, group: groupOf(map, p.model_code), colour: cleanColour(p.colour), to_code: oc, to_name: oc ? outletName.get(oc) ?? null : null, source: 'KKH OS', note: outTag.note ?? null, tag_key: outTag.car_key })
-        continue
-      }
-      if (countIt) acc.manual++
-      // Model code / chassis missing in the sheet → take them from the booking in STM when it has them.
-      const ord = p.rco_no ? orderOf.get(up(p.rco_no)) : null
-      const c = base(keyOf(m, p.seq, `SHEET:${p.plan_key}`), 'MANUAL', m, { model_code: p.model_code || ord?.model_code || null, opt_accy: p.accy && p.accy !== '0' ? p.accy : null, fdp_seq: p.seq, chassis_no: p.chassis_no || ord?.matched_chassis || null, model_year: p.model_year ? Number(p.model_year) || null : null, di_date: null }, p.colour || ord?.ext_colour || null)
-      c.plan_source = 'sheet'; c.plan_type = p.in_type ?? null; c.plan_month = m
-      if (p.from_code) { c.from_code = up(p.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
-      if (p.rco_no) { c.rco = up(p.rco_no); c.rco_source = 'sheet'; c.customer = p.customer; c.sa = p.sa_name }
-      // Owner (17 Dec 2026): these are cars still pending transfer from another outlet — only the Seq# is known.
-      // Missing = in the sheet with a chassis (or from our own outlet) but in no Toyota report.
-      c.pending_transfer = !c.chassis && !!c.from_code && c.from_code !== OWN_OUTLET
-      c.warning = c.pending_transfer
-        ? `Pending transfer from ${c.from_name ?? c.from_code} — Seq# only, not in any Toyota report yet`
-        : 'Missing — only in your FDP N sheet, not in any Toyota report yet'
-      list.push(c)
+  for (const p of manuals) {
+    if (matchedManual.has(p.sync_key)) continue
+    const m = p.month ?? month
+    const list = m > month ? nextCars : cars
+    if (p.chassis && soldChassis.has(up(p.chassis))) { acc.sold++; continue }
+    if (isRegisteredRco(p.rco_no)) { acc.sold++; continue }
+    const key = p.key ?? keyOf(m, p.seq, p.sync_key)
+    const outTag = tagOf.get(key)
+    if (outTag && outTag.kind !== 'order') {
+      acc.out++
+      const oc = outTag.outlet ? up(outTag.outlet) : null
+      sheetOut.push({ key: `K:${outTag.car_key}`, kind: outTag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis ? up(p.chassis) : null, model_code: p.model_code, group: groupOf(map, p.model_code), colour: cleanColour(p.colour), to_code: oc, to_name: oc ? outletName.get(oc) ?? null : null, source: 'KKH OS', note: outTag.note ?? null, tag_key: outTag.car_key })
+      continue
     }
+    acc.manual++
+    // Model code / chassis missing → take them from the booking in STM when it has them.
+    const ord = p.rco_no ? orderOf.get(up(p.rco_no)) : null
+    const c = base(key, 'MANUAL', m, { model_code: p.model_code || ord?.model_code || null, opt_accy: p.opt_accy || null, fdp_seq: p.seq, chassis_no: p.chassis || ord?.matched_chassis || null, model_year: p.model_year ?? null, di_date: null }, p.colour || ord?.ext_colour || null)
+    const kp = kkhPlan.get(key) // edited in KKH OS after it was added
+    c.plan_source = 'manual'; c.plan_type = baseType(kp?.in_type ?? p.in_type); c.plan_month = kp?.month ?? m; setFrom(c, kp?.from_code ?? p.from_code)
+    c.manual_key = p.sync_key
+    if (p.rco_no) { c.rco = up(p.rco_no); c.rco_source = 'sheet'; c.customer = p.customer ?? null; c.sa = p.sa ?? null }
+    // Pending transfer = from another outlet, Seq# only; Missing = has a chassis (or ours) but in no Toyota report.
+    c.pending_transfer = !c.chassis && !!c.from_code && c.from_code !== OWN_OUTLET
+    c.warning = c.pending_transfer
+      ? `Pending transfer from ${c.from_name ?? c.from_code} — Seq# only, not in any Toyota report yet`
+      : 'Missing — added in KKH OS, not in any Toyota report yet'
+    list.push(c)
   }
-  addManual(planRows.filter(r => !isN1(r.tab)), cars, month, true)
-  addManual(planRows.filter(r => isN1(r.tab)), nextCars, nextMonth, false)
-  acc.notInSheet = cars.filter(c => !c.plan_source).length
+  // Swap / D2D out recorded by hand for this month (records 'manual_out').
+  for (const o of manualOutRows.map(r => r.meta ?? {})) {
+    if (o.month && o.month !== month) continue
+    sheetOut.push({ key: `M:${o.month}:${o.seq ?? o.chassis}`, kind: o.kind === 'D2D out' ? 'D2D out' : 'Swap out', seq: o.seq ?? null, chassis: o.chassis ?? null, model_code: o.model_code ?? null, group: groupOf(map, o.model_code), colour: o.colour ?? null, to_code: o.to_code ?? null, to_name: o.to_code ? outletName.get(up(o.to_code)) ?? null : null, source: 'KKH OS', note: o.note ?? null })
+  }
 
   // Carry forward: anything from an earlier month still in stock shows as CF-<type>.
+  acc.notSet = cars.filter(c => !c.plan_type).length
   for (const [list, ref] of [[cars, month], [nextCars, nextMonth]] as const) {
     for (const c of list) if (c.plan_type && c.plan_month && c.plan_month < ref && !/^CF-/i.test(c.plan_type)) c.plan_type = `CF-${c.plan_type}`
   }
@@ -358,11 +343,11 @@ export async function getStockList(user: SessionUser): Promise<{
   const isGone = (c: StockCar) => !c.export_rco && !!c.tag && c.tag.kind !== 'order'
   for (const list of [cars, nextCars]) for (let i = list.length - 1; i >= 0; i--) if (isGone(list[i])) list.splice(i, 1)
   swapOut.sort((a, b) => up(a.model_code).localeCompare(up(b.model_code)))
-  const planByCh = new Map(planRows.filter(p => p.chassis_no).map(p => [up(p.chassis_no), p]))
+  const planByCh = new Map(carPlans.filter(p => p.chassis_no).map(p => [up(p.chassis_no), p]))
   const inMonth = (d: string | null) => !!d && d.slice(0, 7) === month
   const sold: SoldCar[] = salesRows.filter(s => inMonth(s.reg_date) || inMonth(s.invoice_date)).map(s => {
     const p = planByCh.get(up(s.chassis_no))
-    return { chassis: up(s.chassis_no), model_code: s.model_code, group: groupOf(map, s.model_code), customer: seeAll || sameAdvisor(s.advisor_name, user.advisor_name) ? s.customer_name : null, advisor_name: s.advisor_name, reg_date: s.reg_date, invoice_date: s.invoice_date, plan_type: p?.in_type ?? null, from_code: p?.from_code ? up(p.from_code) : null }
+    return { chassis: up(s.chassis_no), model_code: s.model_code, group: groupOf(map, s.model_code), customer: seeAll || sameAdvisor(s.advisor_name, user.advisor_name) ? s.customer_name : null, advisor_name: s.advisor_name, reg_date: s.reg_date, invoice_date: s.invoice_date, plan_type: baseType(p?.in_type), from_code: p?.from_code ? up(p.from_code) : null }
   }).sort((a, b) => (a.reg_date ?? a.invoice_date ?? '').localeCompare(b.reg_date ?? b.invoice_date ?? ''))
 
   return { cars, nextCars, swaps, openBookings, outlets, allOutlets: outletRows, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }

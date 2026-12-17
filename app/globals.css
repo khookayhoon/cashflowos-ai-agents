@@ -848,3 +848,9 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .chk .dt-sub { display: inline; margin: 0 0 0 4px; }
 .chk-alert { color: var(--t-red); }
+
+/* Stock › add a car not in Toyota's reports */
+.manual-car { border: 1px solid var(--t-grey); border-radius: 12px; padding: 12px 14px; background: var(--t-white); max-width: 980px; }
+.manual-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
+.manual-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; }
+.manual-grid input, .manual-grid select { font: inherit; font-weight: 400; padding: 5px 7px; }

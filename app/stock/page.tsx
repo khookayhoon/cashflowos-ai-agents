@@ -13,6 +13,7 @@ import Stat from '@/app/_components/Stat'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import StockTagCell from '@/app/_components/StockTagCell'
 import CarCheckCell from '@/app/_components/CarCheckCell'
+import ManualCarForm from '@/app/_components/ManualCarForm'
 import StockPlanCell from '@/app/_components/StockPlanCell'
 import StockRolloverButton from '@/app/_components/StockRolloverButton'
 import { dmy } from '@/lib/fmt-date'
@@ -72,8 +73,8 @@ function CarTable({ rows, canTag, canCheck, openBookings, outlets, allOutlets, s
           return (
             <tr key={c.car_key} className={c.warning ? 'warnrow' : ''}>
               <td data-label="Type" className={c.plan_source ? '' : 'plan-missing'}>
-                {canTag && c.plan_source !== 'sheet'
-                  ? <StockPlanCell carKey={c.car_key} outlets={allOutlets} defaultMonth={c.month} current={c.plan_source === 'kkh' ? { type: c.plan_type, from: c.from_code, month: c.plan_month } : null} />
+                {canTag
+                  ? <StockPlanCell carKey={c.car_key} outlets={allOutlets} defaultMonth={c.month} shown={c.plan_type} auto={c.plan_source === 'auto'} current={c.plan_type ? { type: c.plan_type.replace(/^CF-/, ''), from: c.from_code, month: c.plan_month } : null} manualKey={c.manual_key ?? null} />
                   : c.plan_source ? <span className={`pill ${planPill(shownType(c))}`} title={`Toyota: ${TYPE_LABEL[c.type]}${c.plan_source === 'kkh' ? ' · set in KKH OS' : ''}`}>{shownType(c)}</span>
                   : <span className="muted" title={`New — Toyota: ${TYPE_LABEL[c.type]}`}>Not set</span>}
                 <span className="dt-sub">{fmtYm(c.plan_month ?? c.month)} · from <span className={c.from_code && c.from_code !== OWN_OUTLET ? 'from-other' : ''} title={c.from_name ?? ''}>{c.from_code ?? '—'}</span></span>
@@ -418,6 +419,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
       </div>
 
       <h2 className="stock-h">{tab === 'n' ? `N month FDP — ${cur}` : `N+1 month FDP — ${nxt}`}</h2>
+      {canTag ? <div style={{ margin: '4px 0 10px' }}><ManualCarForm outlets={allOutletOpts} defaultMonth={tab === 'n' ? month : nextMonth} /></div> : null}
       {allCars.length === 0 ? (
         <div className="empty">{tab === 'n'
           ? 'No stock yet — it’ll appear here after the first sync from Drive.'
@@ -433,8 +435,8 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
 
       {tab === 'n' ? (<>
         <p className="acct acct-box">
-          <b>Stock accounted — {cur}:</b> your sheet {acc.sheetRows} cars = {acc.inList} in the list + {acc.manual} only in your sheet + {acc.out} Swap/D2D out + {acc.sold} Registered/Invoiced
-          {acc.notInSheet ? <> · <span className="warn-txt">{acc.notInSheet} new car{acc.notInSheet === 1 ? '' : 's'} not in your sheet yet (Type “Not set”)</span></> : null}
+          <b>Type / From — {cur}:</b> {acc.auto} from Toyota’s reports (FDP, or Swap when Toyota says “Swapped with”) · {acc.kkh} set in KKH OS · {acc.manual} added by hand (not in any Toyota report)
+          {' '}· <span className="muted">Swap / D2D in must be set here — Toyota often shows a swapped car as a normal FDP, and never shows D2D.</span>
         </p>
 
         <details className="fold">
