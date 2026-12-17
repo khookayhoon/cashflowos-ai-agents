@@ -143,3 +143,29 @@ export async function markHiewaRequested(rcoNo: string): Promise<TagResult> {
   revalidatePath('/orders')
   return { ok: true, message: 'Marked as requested from Hiewa.' }
 }
+
+// ── PDS / LSVM ticks (owner, 17 Dec 2026) ────────────────────────────────────────────────
+// Owner / Manager / Executive tick that the service team did the Pre-Delivery Service (PDS) or the
+// Long Storage Vehicle Maintenance check (LSVM) on a ready-stock car. Stored in records
+// (category 'car_check', sync_key 'car_check:<chassis>'). LSVM needs PDS first.
+export async function setCarCheck(input: { chassis: string; kind: 'pds' | 'lsvm'; on: boolean }): Promise<TagResult> {
+  const user = await requireUser(['owner', 'manager', 'executive'])
+  const chassis = clean(input?.chassis, 30).toUpperCase()
+  const kind = input?.kind
+  if (!/^[A-Z0-9]{8,25}$/.test(chassis)) return { ok: false, message: 'Unknown car.' }
+  if (kind !== 'pds' && kind !== 'lsvm') return { ok: false, message: 'Unknown check.' }
+  const key = `car_check:${chassis}`
+  const { data: prev } = await supabase.from('records').select('meta').eq('sync_key', key).maybeSingle()
+  const m: Record<string, unknown> = { chassis, ...(prev?.meta ?? {}) }
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+  if (kind === 'lsvm' && input.on && !m.pds_on) return { ok: false, message: 'Tick PDS first — LSVM comes after PDS.' }
+  if (kind === 'pds' && !input.on && m.lsvm_on) return { ok: false, message: 'Untick LSVM first.' }
+  m[`${kind}_on`] = input.on ? today : null
+  m[`${kind}_by`] = input.on ? (user.name ?? user.email) : null
+  const { error } = await supabase.from('records').upsert({ sync_key: key, category: 'car_check', title: chassis, status: m.lsvm_on ? 'lsvm' : m.pds_on ? 'pds' : 'none', amount: 0, meta: m }, { onConflict: 'sync_key' })
+  if (error) return { ok: false, message: `Could not save: ${error.message}` }
+  await logActivity(user, 'car_check', { chassis, kind, on: input.on })
+  revalidatePath('/stock')
+  revalidatePath('/')
+  return { ok: true, message: input.on ? `${kind.toUpperCase()} ticked.` : `${kind.toUpperCase()} unticked.` }
+}

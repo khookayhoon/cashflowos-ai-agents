@@ -12,6 +12,7 @@ import { getAdvisors } from '@/lib/advisors'
 import Stat from '@/app/_components/Stat'
 import ModelPills, { emptyCounts } from '@/app/_components/ModelPills'
 import StockTagCell from '@/app/_components/StockTagCell'
+import CarCheckCell from '@/app/_components/CarCheckCell'
 import StockPlanCell from '@/app/_components/StockPlanCell'
 import StockRolloverButton from '@/app/_components/StockRolloverButton'
 import { dmy } from '@/lib/fmt-date'
@@ -47,17 +48,18 @@ const QUICK: Array<[string, string, (c: StockCar) => boolean]> = [
   ['aged', `Aged > ${AGED} days`, isAged],
   ['nochassis', 'No chassis yet', c => !c.chassis],
   ['sheet', 'Pending transfer', c => c.type === 'MANUAL'],
+  ['check', 'PDS / LSVM not done (under register)', c => !!c.check_alert],
 ]
 
-function CarTable({ rows, canTag, openBookings, outlets, allOutlets, short }: {
-  rows: StockCar[]; canTag: boolean; openBookings: OpenBooking[]
+function CarTable({ rows, canTag, canCheck, openBookings, outlets, allOutlets, short }: {
+  rows: StockCar[]; canTag: boolean; canCheck: boolean; openBookings: OpenBooking[]
   outlets: { code: string; name: string | null }[]; allOutlets: { code: string; name: string | null }[]; short: (n: string | null) => string
 }) {
   return (
     <table className="tbl stock-tbl stock-compact">
       <thead>
         <tr>
-          <th>Type</th><th>Car</th><th>Colour</th><th>Seq #</th><th>Chassis</th><th>Days in stock</th><th>Dates</th><th>RCO / Tag</th><th>Customer</th><th>SA</th>
+          <th>Type</th><th>Car</th><th>Colour</th><th>Seq #</th><th>Chassis</th><th>Days in stock</th><th>PDS / LSVM</th><th>Dates</th><th>RCO / Tag</th><th>Customer</th><th>SA</th>
         </tr>
       </thead>
       <tbody>
@@ -85,6 +87,9 @@ function CarTable({ rows, canTag, openBookings, outlets, allOutlets, short }: {
               <td data-label="Seq #">{c.seq ?? '—'}</td>
               <td data-label="Chassis">{c.chassis ?? <span className="muted">Not assigned yet</span>}</td>
               <td data-label="Days in stock">{days == null ? <span className="muted">—</span> : <span className={days > AGED ? 'neg' : ''}><b>{days}</b> days</span>}</td>
+              <td data-label="PDS / LSVM">{c.type === 'STOCK' && c.chassis
+                ? <CarCheckCell chassis={c.chassis} pds={c.pds} lsvm={c.lsvm} lsvmDue={(days ?? 0) > AGED} alert={c.check_alert} canEdit={canCheck} />
+                : <span className="muted">—</span>}</td>
               <td data-label="Dates" className="dt-dates">
                 {c.ap ? <span>AP {fmtDate(c.ap)}</span> : null}
                 {c.di ? <span>DI {fmtDate(c.di)}</span> : null}
@@ -119,6 +124,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
   const tab: 'n' | 'n1' = sp.fdp === 'n1' ? 'n1' : 'n'
   const quick = QUICK.find(([k]) => k === sp.f)?.[0] ?? ''
   const canTag = user.role === 'owner' || user.role === 'manager'
+  const canCheck = canTag || user.role === 'executive' // PDS / LSVM ticks
 
   const [{ cars: nCars, nextCars: n1Cars, openBookings, outlets, allOutlets, month, nextMonth, calendarMonth, needsRollover, swapIn, swapOut, sold, accounting: acc }, adv] = await Promise.all([getStockList(user), getAdvisors()])
   const groupMap = await getModelGroupMap()
@@ -421,7 +427,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
       ) : (
         <>
           <p className="rowlabel">{rows.length === cars.length ? `${rows.length} cars` : `${rows.length} of ${cars.length} cars`}</p>
-          <CarTable rows={rows} canTag={canTag} openBookings={openBookings} outlets={outletOpts} allOutlets={allOutletOpts} short={short} />
+          <CarTable rows={rows} canTag={canTag} canCheck={canCheck} openBookings={openBookings} outlets={outletOpts} allOutlets={allOutletOpts} short={short} />
         </>
       )}
 

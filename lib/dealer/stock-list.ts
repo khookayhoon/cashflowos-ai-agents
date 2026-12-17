@@ -37,6 +37,11 @@ export type StockCar = {
   customer: string | null        // null when hidden from this user
   sa: string | null              // advisor full name
   warning: string | null
+  // PDS / LSVM (owner, 17 Dec 2026) — ready-stock cars only, kept in records 'car_check:<chassis>'.
+  pds: { on: string; by: string | null } | null
+  lsvm: { on: string; by: string | null } | null
+  under_reg: boolean          // booking Status "Registered" (registered / registering) or STM JPJ Reg = Y
+  check_alert: 'pds' | 'lsvm' | null
   pending_transfer?: boolean // only in the owner's FDP N sheet: Seq# known, waiting for the other outlet's transfer
   outlet_code: string | null     // transfer out: outlet code / name (Master Reference › Outlets)
   outlet_name: string | null
@@ -98,7 +103,7 @@ export async function getStockList(user: SessionUser): Promise<{
   const month = saved && saved <= calendarMonth ? saved : calendarMonth
   const needsRollover = calendarMonth > month
   const nextMonth = nextYm(month)
-  const [map, stock, alloc, tags, openOrders, outletRows, planRows, carPlans, salesRows] = await Promise.all([
+  const [map, stock, alloc, tags, openOrders, outletRows, planRows, carPlans, salesRows, checkRows, statusRows] = await Promise.all([
     getModelGroupMap(),
     all<any>((a, b) => supabase.from('dealer_stock').select('stock_key,stock_type,fdp_month,fdp_seq,ap_date,di_date,outlet_receipt_date,model_code,chassis_no,ext_colour,opt_accy,model_year,rco_no').eq('active', true).order('stock_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_allocations').select('alloc_key,fdp_type,fdp_seq,allocation_plan_date,di_date,model_code,chassis_no,colour,opt_accy,rco_no,remarks').eq('active', true).order('alloc_key').range(a, b)),
@@ -108,6 +113,8 @@ export async function getStockList(user: SessionUser): Promise<{
     all<any>((a, b) => supabase.from('fdp_plan').select('*').order('plan_key').range(a, b)),
     all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month').order('car_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,rco_no,model_code,customer_name,advisor_name,reg_date,invoice_date').gte('invoice_date', `${Number(month.slice(0, 4)) - 1}-01-01`).order('chassis_no').range(a, b)),
+    all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'car_check').order('id').range(a, b)),
+    all<any>((a, b) => supabase.from('order_inputs').select('rco_no,order_status').eq('order_status', 'registered').order('rco_no').range(a, b)),
   ])
   const outletName = new Map(outletRows.map(o => [up(o.outlet_code), o.outlet_name]))
   const outlets = outletRows.filter(o => up(o.outlet_code) !== OWN_OUTLET)
@@ -117,7 +124,7 @@ export async function getStockList(user: SessionUser): Promise<{
     colour: cleanColour(colour), opt_accy: x.opt_accy ? up(x.opt_accy) : null, seq: x.fdp_seq ?? null,
     chassis: x.chassis_no ? up(x.chassis_no) : null, year: x.model_year ?? null, ap: x.ap_date ?? null,
     di: x.di_date ?? null, receipt: x.outlet_receipt_date ?? null, export_rco: x.rco_no ? up(x.rco_no) : null,
-    tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, outlet_code: null, outlet_name: null, from_code: null, from_name: null, plan_type: null, plan_month: null, plan_source: null,
+    tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, pds: null, lsvm: null, under_reg: false, check_alert: null, outlet_code: null, outlet_name: null, from_code: null, from_name: null, plan_type: null, plan_month: null, plan_source: null,
   })
 
   // Build one section: TOTAL_STOCK rows passing `keepStock`, then FDPDetails FDP rows of `fdpMonth`.
@@ -295,6 +302,22 @@ export async function getStockList(user: SessionUser): Promise<{
     if (!o) continue
     c.sa = o.advisor_name ?? null
     c.customer = seeAll || sameAdvisor(o.advisor_name, user.advisor_name) ? o.customer_name ?? null : null
+  }
+  // PDS / LSVM (owner, 17 Dec 2026). PDS = pre-delivery service, done after the car arrives and before
+  // hand-over. LSVM = long storage vehicle maintenance: PDS done and the car stored more than 3 months
+  // (90 days) — a new buyer needs another quick check. Alert when the car is "under register" (booking
+  // Status Registered, or STM JPJ Reg = Y) and the check isn't ticked.
+  const checkOf = new Map(checkRows.map(r => [String(r.sync_key).replace(/^car_check:/, ''), r.meta ?? {}]))
+  const regStatus = new Set(statusRows.map(r => up(r.rco_no)))
+  const todayStr = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+  for (const c of everything) {
+    if (c.type !== 'STOCK' || !c.chassis) continue
+    const k = checkOf.get(c.chassis) as any
+    c.pds = k?.pds_on ? { on: k.pds_on, by: k.pds_by ?? null } : null
+    c.lsvm = k?.lsvm_on ? { on: k.lsvm_on, by: k.lsvm_by ?? null } : null
+    c.under_reg = !!c.rco && (regStatus.has(up(c.rco)) || !!orderOf.get(up(c.rco))?.jpj_reg)
+    const days = c.receipt && c.receipt <= todayStr ? Math.round((Date.parse(todayStr) - Date.parse(c.receipt)) / 86400_000) : 0
+    c.check_alert = !c.under_reg ? null : !c.pds ? 'pds' : days > 90 && !c.lsvm ? 'lsvm' : null
   }
   const byCode = (a: StockCar, b: StockCar) => up(a.model_code).localeCompare(up(b.model_code)) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || (a.month ?? '').localeCompare(b.month ?? '') || Number(a.seq ?? 0) - Number(b.seq ?? 0)
   cars.sort(byCode)

@@ -16,7 +16,7 @@ import type { SessionUser } from './session-core'
 // firm forecast for the MTD card, slowest variant per model, PROCESS tab per SA.
 
 export type DashProcess = {
-  attention: { sos: number; stockReq: number; loanAtRisk: number; overdue: number; cancelNoReason: number }
+  attention: { sos: number; stockReq: number; loanAtRisk: number; overdue: number; cancelNoReason: number; pds: number; lsvm: number }
   process: {
     activities: number; activityTarget: number
     leads: number; leadsNeeded: number | null; testDrives: number
@@ -118,6 +118,9 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
       loanAtRisk: leads.filter(r => loanApprovedNoOrder(r) && (daysSinceApproval(r, today) ?? 99) > 3).length,
       overdue: leads.filter(r => followUpState(r, today) === 'overdue').length,
       cancelNoReason: (cancelled as any[]).filter(c => !reasonSet.has(String(c.rco_no))).length,
+      // Cars under register without PDS / LSVM ticked (Stock tab, owner 17 Dec 2026).
+      pds: (stock?.cars ?? []).filter(c => c.check_alert === 'pds').length,
+      lsvm: (stock?.cars ?? []).filter(c => c.check_alert === 'lsvm').length,
     },
     process: {
       activities: acts.length, activityTarget,

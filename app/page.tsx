@@ -103,6 +103,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         const items: { label: string; n: number; href: string }[] = [
           { label: '🆘 SOS waiting', n: a.sos, href: '/leads' },
           { label: '📥 Stock requests', n: a.stockReq, href: '/stock' },
+          { label: `🔧 Under register — PDS / LSVM not done${a.pds + a.lsvm ? ` (${a.pds} PDS · ${a.lsvm} LSVM)` : ''}`, n: a.pds + a.lsvm, href: '/stock?f=check' },
           { label: 'Loan approved > 3 days, no order', n: a.loanAtRisk, href: '/leads?f=approved' },
           { label: 'Overdue follow-ups', n: a.overdue, href: '/leads?f=overdue' },
           { label: 'Cancelled — no reason', n: a.cancelNoReason, href: '/orders' },
