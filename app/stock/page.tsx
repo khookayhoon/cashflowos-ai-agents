@@ -286,7 +286,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
               <Link href={href(tab, { f: 'sheet' })} className={`tk tk-link${pending.length ? ' tk-below' : ''}`}>
                 <p className="tk-l">Pending transfer / missing</p>
                 <p className="tk-v">{pending.length}</p>
-                <p className="tk-s">{pending.length ? `${pending.filter(c => c.pending_transfer).length} pending transfer from another outlet (Seq# only) · ${pending.filter(c => !c.pending_transfer).length} missing from Toyota reports` : 'no cars waiting for a transfer'}</p>
+                <p className="tk-s">{pending.length ? `${pending.filter(c => c.pending_transfer).length} pending transfer from another outlet · ${pending.filter(c => !c.pending_transfer).length} missing from Toyota reports` : 'no cars waiting for a transfer'}</p>
               </Link>
             </div>
 

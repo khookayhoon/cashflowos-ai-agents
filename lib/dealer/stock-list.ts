@@ -253,10 +253,11 @@ export async function getStockList(user: SessionUser): Promise<{
     c.plan_source = 'manual'; c.plan_type = baseType(kp?.in_type ?? p.in_type); c.plan_month = kp?.month ?? m; setFrom(c, kp?.from_code ?? p.from_code)
     c.manual_key = p.sync_key
     if (p.rco_no) { c.rco = up(p.rco_no); c.rco_source = 'sheet'; c.customer = p.customer ?? null; c.sa = p.sa ?? null }
-    // Pending transfer = from another outlet, Seq# only; Missing = has a chassis (or ours) but in no Toyota report.
-    c.pending_transfer = !c.chassis && !!c.from_code && c.from_code !== OWN_OUTLET
+    // Pending transfer = from another outlet and not in TOTAL_STOCK yet (with or without a chassis);
+    // Missing = one of ours (331) that no Toyota report shows.
+    c.pending_transfer = !!c.from_code && c.from_code !== OWN_OUTLET
     c.warning = c.pending_transfer
-      ? `Pending transfer from ${c.from_name ?? c.from_code} — Seq# only, not in any Toyota report yet`
+      ? `Pending transfer from ${c.from_name ?? c.from_code} — ${c.chassis ? 'not in TOTAL_STOCK yet' : 'Seq# only, not in any Toyota report yet'}`
       : 'Missing — added in KKH OS, not in any Toyota report yet'
     list.push(c)
   }

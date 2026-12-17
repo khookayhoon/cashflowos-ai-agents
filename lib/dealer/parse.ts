@@ -43,6 +43,9 @@ type Grid = Cell[][]
 
 export function detectKind(fileName: string): DealerFileKind | null {
   const n = fileName.toLowerCase()
+  // Only spreadsheets / CSVs are Toyota exports — a PDF / Word / picture with "TSS" in its name (e.g. the
+  // "TSS 3 5 Years Packages Guideline" brochure) must not replace the TSS Prepaid report (17 Dec 2026).
+  if (/\.(pdf|docx?|pptx?|png|jpe?g|gif|webp|heic|txt)\s*\)?$/.test(n)) return null
   if (/vehicle sales/.test(n)) return 'vehicle_sales'
   if (/sales register/.test(n)) return 'sales_register'
   if (/stm outstanding/.test(n)) return 'stm_outstanding'
