@@ -22,7 +22,7 @@ import { getModelGroupMap } from '@/lib/models'
 import { getAdvisors } from '@/lib/advisors'
 import { groupOf, isModelGroup, type ModelGroup } from '@/lib/model-defs'
 import { getSituation } from '@/lib/situation'
-import { getFirmForecast } from '@/lib/firm-forecast'
+import { getForecastBoth } from '@/lib/firm-forecast'
 import SalesSituation from '@/app/_components/SalesSituation'
 import SaleBoard, { type SaleBoardEntry } from '@/app/_components/SaleBoard'
 import { saCommitments } from '@/lib/sa'
@@ -138,11 +138,15 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
   const regMtd = all.filter(s => (s.reg_date ?? '').startsWith(thisMonth))
   const fromLeads = regMtd.filter(s => saleLead(s as any).status === 'ok').length
   // Firm = owner's Tagged / Registered status on the Orders tab, or a target reg date this month (lib/firm-forecast).
-  const firmFc = showSituation ? await getFirmForecast(thisMonth, forecastList) : null
+  // Toyota vs Hiewa (own) forecast — Parked / Parking bookings counted per lib/firm-forecast.ts (owner, 17 Dec 2026).
+  const both = showSituation ? await getForecastBoth(thisMonth, situation) : null
+  const firmFc = both?.fc ?? null
+  // Hiewa YTD: without Parked bookings, plus Parking bookings marked Registered this year.
+  const ytdHiewa = both ? ytd - ytdRows.filter(s => both.park.isParkedIn(s.rco_no)).length + both.park.out.filter(p => p.registered_on?.startsWith(year)).length : ytd
   const fcThis = firmFc?.firm.length ?? 0
   const fcLater = firmFc?.later.length ?? 0
   const fcNone = firmFc?.unknown.length ?? 0
-  const firmRco = new Set((firmFc?.firm ?? []).map(f => f.rco_no.toUpperCase()))
+  const firmRco = new Set((firmFc?.firm ?? []).filter(f => f.why !== 'parked').map(f => f.rco_no.toUpperCase()))
   const unknownRco = new Set((firmFc?.unknown ?? []).map(f => f.rco_no.toUpperCase()))
 
   // ── SA sales board ──
@@ -186,38 +190,44 @@ export default async function Sales({ searchParams }: { searchParams: Promise<{ 
       {showSituation ? (
         <div className="tss-page">
           {(() => {
-            const sold = situation?.sales ?? mtd
+            const tSold = both?.toyota.sold ?? situation?.sales ?? mtd
+            const hSold = both?.hiewa.sold ?? tSold
             const fc = situation?.forecast ?? null
             const tPace = paceOf(toyotaM), hPace = paceOf(hiewaM)
-            const firm = sold + fcThis
-            const gap = hiewaM != null ? firm - hiewaM : null
+            const tFirm = both?.toyota.firm ?? tSold
+            const hFirm = both?.hiewa.firm ?? hSold
+            const gapTxt = (firm: number, t: number | null) => (t == null ? '' : firm >= t ? `+${firm - t} above the ${t} target` : `${t - firm} short of the ${t} target`)
+            const fcTxt = firmFc ? `${firmFc.tagged} Tagged + ${firmFc.registered} marked Registered + ${firmFc.dated} with a ${monthLabel} target reg date` : ''
             return (
               <div className="tss-kpis order-kpis">
-                <div className={`tk${tPace != null && sold < tPace ? ' tk-below' : ''}`}>
+                <div className={`tk${tPace != null && tSold < tPace ? ' tk-below' : ''}`}>
                   <p className="tk-l">MTD Sales vs Toyota Target</p>
-                  <p className="tk-v">{sold} / {toyotaM ?? '—'}{toyotaM ? <small> · {pctOf(sold, toyotaM)}%</small> : null}</p>
+                  <p className="tk-v">{tSold} / {toyotaM ?? '—'}{toyotaM ? <small> · {pctOf(tSold, toyotaM)}%</small> : null}</p>
                   <p className="tk-s">{toyotaM ? `${tPace} expected by today (day ${day} of ${daysInMonth})` : 'Toyota sales target not set yet — Targets & Commitments › Outlet › Toyota Sales'}</p>
+                  {both?.toyota.parkedIn ? <p className="tk-s">incl. {both.toyota.parkedIn} Parked (other outlets’ bookings)</p> : null}
                 </div>
-                <div className={`tk${hPace != null && sold < hPace ? ' tk-below' : ''}`}>
+                <div className={`tk${hPace != null && hSold < hPace ? ' tk-below' : ''}`}>
                   <p className="tk-l">MTD Sales vs Hiewa Target</p>
-                  <p className="tk-v">{sold} / {hiewaM ?? '—'}{hiewaM ? <small> · {pctOf(sold, hiewaM)}%</small> : null}</p>
+                  <p className="tk-v">{hSold} / {hiewaM ?? '—'}{hiewaM ? <small> · {pctOf(hSold, hiewaM)}%</small> : null}</p>
                   <p className="tk-s">{hiewaM ? `${hPace} expected by today (day ${day} of ${daysInMonth})` : 'No Hiewa sales target in the sheet'}</p>
-                  <p className={`tk-s${fromLeads < sold ? ' neg' : ''}`}>{fromLeads} of {sold} sales came through the lead process</p>
+                  {both && (both.hiewa.parkedIn || both.hiewa.parkOutReg) ? <p className="tk-s">{both.hiewa.parkedIn ? `excl. ${both.hiewa.parkedIn} Parked` : ''}{both.hiewa.parkedIn && both.hiewa.parkOutReg ? ' · ' : ''}{both.hiewa.parkOutReg ? `incl. ${both.hiewa.parkOutReg} Parking registered` : ''}</p> : null}
+                  <p className={`tk-s${fromLeads < hSold ? ' neg' : ''}`}>{fromLeads} of {tSold} sales came through the lead process</p>
                 </div>
-                <div className={`tk${fcNone ? ' tk-below' : ''}`}>
-                  <p className="tk-l">Forecast — firm this month</p>
-                  <p className="tk-v">{firm}<small> firm</small></p>
-                  <p className="tk-s">{sold} registered{situation?.jpjToday ? ` (incl. ${situation.jpjToday} JPJ Reg today)` : ''} + {firmFc?.tagged ?? 0} Tagged + {firmFc?.registered ?? 0} marked Registered + {firmFc?.dated ?? 0} with a {monthLabel} target reg date{fcLater ? ` · ${fcLater} later` : ''}</p>
+                <div className={`tk${toyotaM != null && tFirm < toyotaM ? ' tk-below' : ''}`}>
+                  <p className="tk-l">Forecast vs Toyota Target</p>
+                  <p className="tk-v">{tFirm}<small> firm{toyotaM ? ` · ${pctOf(tFirm, toyotaM)}%` : ''}</small></p>
+                  <p className="tk-s">{tSold} registered{situation?.jpjToday ? ` (incl. ${situation.jpjToday} JPJ Reg today)` : ''} + {both?.toyota.way ?? 0} on the way{firmFc?.parked ? ` (incl. ${firmFc.parked} Parked)` : ''} · {gapTxt(tFirm, toyotaM)}</p>
                   <p className="tk-s">{fcNone ? <span className="neg">{fcNone} car{fcNone === 1 ? '' : 's'} with no status or target reg date</span> : 'every car on the way has a status or date'} · up to {fc ?? '—'} if all {forecastList.length} on the way register</p>
                 </div>
-                <div className={`tk${hiewaM != null && firm < hiewaM ? ' tk-below' : ''}`}>
+                <div className={`tk${hiewaM != null && hFirm < hiewaM ? ' tk-below' : ''}`}>
                   <p className="tk-l">Forecast vs Hiewa Target</p>
-                  <p className="tk-v">{hiewaM ? `${pctOf(firm, hiewaM)}%` : '—'}</p>
-                  <p className="tk-s">{gap == null ? '—' : gap >= 0 ? `+${gap} above the ${hiewaM} target` : `${-gap} short of the ${hiewaM} target`} (firm) · {fc != null && hiewaM ? `${pctOf(fc, hiewaM)}% if all on the way register` : ''}</p>
+                  <p className="tk-v">{hFirm}<small> firm{hiewaM ? ` · ${pctOf(hFirm, hiewaM)}%` : ''}</small></p>
+                  <p className="tk-s">{hSold} registered + {both?.hiewa.way ?? 0} on the way{both?.hiewa.parkOutWay ? ` (incl. ${both.hiewa.parkOutWay} Parking)` : ''} · {gapTxt(hFirm, hiewaM)}</p>
+                  <p className="tk-s">On the way = {fcTxt}{fcLater ? ` · ${fcLater} later` : ''}</p>
                 </div>
-                <div className={`tk${hiewaYearPace != null && ytd < hiewaYearPace ? ' tk-below' : ''}`}>
+                <div className={`tk${hiewaYearPace != null && ytdHiewa < hiewaYearPace ? ' tk-below' : ''}`}>
                   <p className="tk-l">YTD Sales vs Hiewa Target</p>
-                  <p className="tk-v">{ytd} / {hiewaYear ?? '—'}{hiewaYear ? <small> · {pctOf(ytd, hiewaYear)}%</small> : null}</p>
+                  <p className="tk-v">{ytdHiewa} / {hiewaYear ?? '—'}{hiewaYear ? <small> · {pctOf(ytdHiewa, hiewaYear)}%</small> : null}</p>
                   <p className="tk-s">{hiewaYearPace != null ? `${hiewaYearPace} expected by today · ` : ''}{ytdFinanced} financed · {ytd - ytdFinanced} cash</p>
                 </div>
               </div>

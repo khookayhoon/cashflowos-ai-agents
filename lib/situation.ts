@@ -37,6 +37,7 @@ export type Situation = {
   taggedToCome: number          // open bookings with a car linked (forecast minus sales)
   forecastList: ForecastCar[]
   jpjToday: number // of `sales`: JPJ-registered in STM, not in the Sales Register yet
+  soldRcos: string[] // booking numbers of this month's registered cars (incl. JPJ today)
   orphanTags: number            // cars tagged to a booking number not in STM
   rows: SituationRow[]
   total: SituationRow
@@ -188,6 +189,7 @@ export async function getSituation(): Promise<Situation> {
     salesTarget,
     sales: sales.length,
     jpjToday: jpj.length,
+    soldRcos: sales.map(s => up(s.rco_no)).filter(Boolean),
     achPct: pct(sales.length, salesTarget),
     forecast,
     forecastGap: salesTarget != null ? forecast - salesTarget : null,

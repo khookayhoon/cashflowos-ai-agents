@@ -8,7 +8,7 @@ import { setOrderInput, type InputResult, type OrderField } from '@/app/orders/a
 
 const OPTIONS: Record<Exclude<OrderField, 'tgt_reg_date'>, Array<[string, string]>> = {
   payment_type: [['cash', 'Cash'], ['loan', 'Loan'], ['po', 'PO']],
-  order_status: [['pending', 'Pending'], ['tagged', 'Tagged'], ['registered', 'Registered']],
+  order_status: [['awaiting', 'Awaiting'], ['parked', 'Parked'], ['parking', 'Parking'], ['pending', 'Pending'], ['registered', 'Registered'], ['tagged', 'Tagged']], // A–Z
 }
 const LABEL: Record<OrderField, string> = { payment_type: 'Order Type', order_status: 'Status', tgt_reg_date: 'Target registration date (dd/mm/yy)' }
 

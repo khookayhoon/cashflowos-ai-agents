@@ -494,6 +494,9 @@ code {
 .pill.ost-pending { background: #fff4e0; color: #8a5a00; }
 .pill.ost-tagged { background: #e6f0ff; color: #1d4ed8; }
 .pill.ost-registered { background: #e7f6ec; color: #166534; }
+.pill.ost-awaiting { background: #eceae4; color: #5b5546; }
+.pill.ost-parking { background: #f1e8ff; color: #6b21a8; }
+.pill.ost-parked { background: #e0f5f3; color: #0f766e; }
 .sa-perf-tbl { margin-bottom: 8px; }
 .sa-perf-tbl td, .sa-perf-tbl th { white-space: nowrap; font-size: 13px; }
 .sa-perf-tbl tr.sa-perf-total td { background: var(--bg, #fafafa); border-top: 2px solid var(--line); }

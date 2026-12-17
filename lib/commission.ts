@@ -4,6 +4,7 @@ import { getAdvisors } from './advisors'
 import { getModelGroupMap } from './models'
 import { groupOf } from './model-defs'
 import { getSituation } from './situation'
+import { getParkInfo } from './park'
 import type { CommConfig, CommRate } from './dealer/reference'
 
 // Commission estimate (owner, 16 Dec 2026): "roughly how much an advisor earns if their cars
@@ -117,7 +118,14 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
 
   type Raw = Omit<CommCar, 'lines' | 'total' | 'missingRate'>
   const raw: Raw[] = []
+  // Parked = another outlet's booking: no commission. Parking = ours at another outlet: commission once Registered.
+  const park = await getParkInfo().catch(() => null)
+  for (const p of park?.out ?? []) {
+    if (p.registered_on?.slice(0, 7) !== month) continue
+    sales.push({ chassis_no: p.matched_chassis ?? `PARK:${p.rco_no}`, rco_no: p.rco_no, model_code: p.model_code, customer_name: p.customer_name, advisor_name: p.advisor_name, advisor_code: null, reg_date: p.registered_on, hp_amount: null, bank_code: null })
+  }
   for (const s of sales) {
+    if (park?.isParkedIn(s.rco_no)) continue
     const sa = adv.short(s.advisor_name, s.advisor_code)
     const key = inputKey(s.rco_no, s.chassis_no)
     raw.push({
@@ -127,6 +135,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     })
   }
   for (const c of forecast) {
+    if (park?.isParkedIn(c.rco_no)) continue
     const key = inputKey(c.rco_no, c.chassis)
     const p = pay.get(up(c.rco_no))
     raw.push({

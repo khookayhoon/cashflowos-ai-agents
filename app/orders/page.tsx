@@ -29,6 +29,7 @@ import { modelSupply } from '@/lib/models'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OrderBoard, { type OrderBoardEntry } from '@/app/_components/OrderBoard'
+import { getParkedOut } from '@/lib/park'
 
 export const dynamic = 'force-dynamic'
 
@@ -93,6 +94,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       return null
     }),
   ])
+  // Parking bookings that have left our STM (lib/park.ts) — still need "Registered" from the Owner / Manager.
+  const openRco = new Set(all.map(o => o.rco_no.trim().toUpperCase()))
+  const parkedGone = isAdvisor ? [] : (await getParkedOut().catch(() => [])).filter(p => !p.registered_on && !openRco.has(p.rco_no.toUpperCase()))
   // Month situation (booked / converted / cancelled / order target) + supply per model code.
   const [situation, supply] = isAdvisor
     ? [null, null]
@@ -587,6 +591,33 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           {listed.length ? render(listed) : <div className="empty">No open bookings match these filters.</div>}
         </>
       )}
+
+      {parkedGone.length ? (
+        <>
+          <p className="rowlabel" style={{ marginTop: 28 }}>Parking at another outlet — no longer in our STM ({parkedGone.length}) · set Registered when the other outlet registers it (counts as SA sale + commission, not Toyota sale)</p>
+          <section className="lb-card model-card">
+            <header className="lb-head">
+              <div className="lb-tabs"><span className="on lb-tab-static">PARKING</span></div>
+              <span className="lb-title">Our bookings parked out</span>
+            </header>
+            <table className="tbl age-grid">
+              <thead><tr><th>Customer</th><th>SA</th><th>Model</th><th>Booked</th><th>Parking since</th><th>Status</th></tr></thead>
+              <tbody>
+                {parkedGone.map(p => (
+                  <tr key={p.rco_no}>
+                    <td><b>{p.customer_name ?? '—'}</b><span className="dt-sub">{p.rco_no}</span></td>
+                    <td>{adv.short(p.advisor_name)}</td>
+                    <td>{groupOf(groupMap, p.model_code)}<span className="dt-sub">{p.model_code ?? '—'}</span></td>
+                    <td>{fmtDate(p.rco_date)}</td>
+                    <td>{fmtDate(p.set_on)}</td>
+                    <td><OrderInputCell rcoNo={p.rco_no} field="order_status" value="parking" editable={canTagStatus} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      ) : null}
     </>
   )
 }

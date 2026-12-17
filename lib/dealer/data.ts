@@ -275,8 +275,15 @@ export async function getSales(user: SessionUser, opts?: SalesOpts): Promise<Sal
 // ── orders ────────────────────────────────────────────────────────────────
 export type PaymentType = 'cash' | 'loan' | 'po'
 export const PAYMENT_TYPES: Array<[PaymentType, string]> = [['cash', 'Cash'], ['loan', 'Loan'], ['po', 'PO']]
-export type KkhOrderStatus = 'pending' | 'tagged' | 'registered'
-export const ORDER_STATUSES: Array<[KkhOrderStatus, string]> = [['pending', 'Pending'], ['tagged', 'Tagged'], ['registered', 'Registered']]
+// Owner / Manager's Status per booking (A–Z, owner 17 Dec 2026):
+//   Awaiting   = cash deal awaiting allocation / loan approved, finding stock / chassis allocated, awaiting swap or D2D
+//   Parked     = another outlet's booking parked with us (Toyota sales only — lib/park.ts)
+//   Parking    = our booking parked at another outlet (SA sale + commission, not a Toyota sale — lib/park.ts)
+//   Pending    = pending loan approval / loan submission
+//   Registered = registered / registering
+//   Tagged     = tagged with a chassis or Seq#, in progress to register
+export type KkhOrderStatus = 'awaiting' | 'parked' | 'parking' | 'pending' | 'registered' | 'tagged'
+export const ORDER_STATUSES: Array<[KkhOrderStatus, string]> = [['awaiting', 'Awaiting'], ['parked', 'Parked'], ['parking', 'Parking'], ['pending', 'Pending'], ['registered', 'Registered'], ['tagged', 'Tagged']]
 
 /** Orders tab inputs (kept in order_inputs, never touched by a sync):
  *  payment_type = Order Type and tgt_reg_date = Tgt Reg (the SA's), order_status = Status (Owner/Manager's). */

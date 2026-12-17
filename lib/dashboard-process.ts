@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 import { getRecords, type Rec } from './records'
 import { getAdvisors } from './advisors'
 import { getSituation, type Situation } from './situation'
-import { getFirmForecast } from './firm-forecast'
+import { getForecastBoth } from './firm-forecast'
 import { getStockList } from './dealer/stock-list'
 import { getVariantClearance, type VariantRow } from './dealer/stock-variants'
 import { leadPlan, OUTLET_ACTIVITY_RULE, toActivity } from './activities'
@@ -69,8 +69,9 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
   const pctOk = (xs: { ok: boolean }[]) => (xs.length ? Math.round((xs.filter(x => x.ok).length / xs.length) * 100) : null)
 
   // Firm forecast: owner's Tagged / Registered status on the Orders tab, or a target reg date this month.
-  const firmFc = await getFirmForecast(month, situation?.forecastList ?? [])
-  const noDate = firmFc.unknown
+  // Hiewa (own) forecast: without Parked bookings, with Parking ones (lib/firm-forecast.ts).
+  const both = await getForecastBoth(month, situation)
+  const noDate = both.fc.unknown
 
   const acts = records.filter(r => r.category === 'activity').map(toActivity)
     .filter(a => a.status !== 'cancelled' && !!a.date && (a.date.slice(0, 7) === month || (!!a.end && a.date.slice(0, 7) <= month && a.end.slice(0, 7) >= month)))
@@ -122,7 +123,7 @@ export async function getDashProcess(user: SessionUser): Promise<DashProcess> {
       activities: acts.length, activityTarget,
       leads: mtd.length, leadsNeeded: plan.leadsNeeded, testDrives: mtd.filter(reachedTestDrive).length,
       orders: situation?.total.mtd ?? 0, orderHiewa: outlet?.orders != null ? Number(outlet.orders) : null, orderToyota: outlet?.toyota_orders != null ? Number(outlet.toyota_orders) : null,
-      firm: (situation?.sales ?? 0) + firmFc.firm.length, salesHiewa: outlet?.sales != null ? Number(outlet.sales) : null, registered: situation?.sales ?? 0, noDate: noDate.length,
+      firm: both.hiewa.firm, salesHiewa: outlet?.sales != null ? Number(outlet.sales) : null, registered: both.hiewa.sold, noDate: noDate.length,
       leadFirstPct: pctOk(checks), completeness: avg(leads.filter(open).map(completeness)),
     },
     slowest,

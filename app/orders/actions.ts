@@ -43,8 +43,13 @@ export async function setOrderInput(input: { rcoNo: string; field: OrderField; v
     return { ok: false, message: 'Unknown field.' }
   }
 
-  const { data: order } = await supabase.from('dealer_orders').select('rco_no').eq('rco_no', rco).eq('active', true).maybeSingle()
-  if (!order) return { ok: false, message: 'That booking is no longer open — refresh the page.' }
+  const { data: order } = await supabase.from('dealer_orders').select('rco_no,advisor_name,model_code,customer_name,rco_date,matched_chassis').eq('rco_no', rco).eq('active', true).maybeSingle()
+  // A booking parked at another outlet may have left our STM — its Status can still be changed.
+  const { data: parkRows } = field === 'order_status'
+    ? await supabase.from('records').select('sync_key,meta').in('sync_key', [`park_out:${rco}`, `park_in:${rco}`])
+    : { data: [] as { sync_key: string; meta: any }[] }
+  const parkRow = (parkRows ?? [])[0] ?? null
+  if (!order && !parkRow) return { ok: false, message: 'That booking is no longer open — refresh the page.' }
 
   const raw = typeof input?.value === 'string' ? input.value.trim() : ''
   const row: Record<string, unknown> = { rco_no: rco, updated_by: user.email, updated_at: new Date().toISOString() }
@@ -52,7 +57,7 @@ export async function setOrderInput(input: { rcoNo: string; field: OrderField; v
     if (raw && !PAYMENT_TYPES.some(([k]) => k === raw)) return { ok: false, message: 'Choose Cash, Loan or PO.' }
     row.payment_type = raw || null
   } else if (field === 'order_status') {
-    if (raw && !ORDER_STATUSES.some(([k]) => k === raw)) return { ok: false, message: 'Choose Pending, Tagged or Registered.' }
+    if (raw && !ORDER_STATUSES.some(([k]) => k === raw)) return { ok: false, message: 'Choose Awaiting, Parked, Parking, Pending, Registered or Tagged.' }
     row.order_status = raw || null
   } else {
     const date = parseDate(raw)
@@ -61,7 +66,30 @@ export async function setOrderInput(input: { rcoNo: string; field: OrderField; v
   }
 
   const { error } = await supabase.from('order_inputs').upsert(row, { onConflict: 'rco_no' })
-  if (error) return { ok: false, message: `Could not save: ${error.message}` }
+  if (error) return { ok: false, message: /check constraint/i.test(error.message) ? 'The new statuses need a one-time database update (supabase/order-status-park.sql).' : `Could not save: ${error.message}` }
+
+  // Parking / Parked (lib/park.ts): keep our own copy — park_out:<RCO> / park_in:<RCO> — so the car is still
+  // counted the right way after it leaves our STM or is changed to Registered.
+  if (field === 'order_status') {
+    const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+    const prev = (parkRow?.meta ?? null) as Record<string, unknown> | null
+    const prevKind = parkRow ? (String(parkRow.sync_key).startsWith('park_in:') ? 'in' : 'out') : null
+    const kind = raw === 'parking' ? 'out' : raw === 'parked' ? 'in' : raw === 'registered' ? prevKind : null
+    if (parkRow && prevKind !== kind) await supabase.from('records').delete().eq('sync_key', parkRow.sync_key)
+    if (kind) {
+      const meta = {
+        rco_no: rco,
+        advisor_name: order?.advisor_name ?? prev?.advisor_name ?? null,
+        model_code: order?.model_code ?? prev?.model_code ?? null,
+        customer_name: order?.customer_name ?? prev?.customer_name ?? null,
+        rco_date: order?.rco_date ?? prev?.rco_date ?? null,
+        matched_chassis: order?.matched_chassis ?? prev?.matched_chassis ?? null,
+        set_on: (prev?.set_on as string) ?? today,
+        registered_on: raw === 'registered' ? ((prev?.registered_on as string) ?? today) : null,
+      }
+      await supabase.from('records').upsert({ sync_key: `park_${kind}:${rco}`, category: `park_${kind}`, title: rco, status: raw === 'registered' ? 'registered' : raw, amount: 0, meta: prevKind === kind ? meta : { ...meta, set_on: today, registered_on: raw === 'registered' ? today : null } }, { onConflict: 'sync_key' })
+    }
+  }
   await logActivity(user, 'order_input', { rco, field, value: raw || null })
   revalidatePath('/orders')
   return { ok: true, message: 'Saved.' }

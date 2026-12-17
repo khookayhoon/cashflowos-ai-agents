@@ -2,6 +2,7 @@ import 'server-only'
 import { supabase } from './supabase'
 import { getAdvisors } from './advisors'
 import { getJpjRegistered } from './jpj'
+import { getParkInfo } from './park'
 
 // Each active advisor's commitment (Targets & Commitments › SA) vs actual sales
 // and bookings, plus productivity vs the Master Reference target. The house
@@ -31,15 +32,21 @@ export async function saCommitments(onlyFullName?: string | null): Promise<{ mon
   const people = adv.list.filter(a => a.active && !/house/i.test(a.role ?? '') && a.short_name.toUpperCase() !== 'OFFICE')
 
   // A sale counts in the month the car was REGISTERED.
-  const sales: { advisor_code: string | null; advisor_name: string | null; reg_date: string }[] = []
+  const sales: { advisor_code: string | null; advisor_name: string | null; reg_date: string; rco_no?: string | null }[] = []
   for (let a = 0; ; a += 1000) {
-    const { data, error } = await supabase.from('dealer_sales').select('chassis_no,advisor_code,advisor_name,reg_date').gte('reg_date', `${year}-01-01`).lte('reg_date', `${year}-12-31`).order('chassis_no').range(a, a + 999)
+    const { data, error } = await supabase.from('dealer_sales').select('chassis_no,rco_no,advisor_code,advisor_name,reg_date').gte('reg_date', `${year}-01-01`).lte('reg_date', `${year}-12-31`).order('chassis_no').range(a, a + 999)
     if (error || !data) break
     sales.push(...(data as any[]))
     if (data.length < 1000) break
   }
   // STM "JPJ Reg" = Y, not in the Sales Register yet → registered today.
-  for (const j of await getJpjRegistered().catch(() => [])) sales.push({ advisor_code: null, advisor_name: j.advisor_name, reg_date: j.reg_date })
+  for (const j of await getJpjRegistered().catch(() => [])) sales.push({ advisor_code: null, advisor_name: j.advisor_name, reg_date: j.reg_date, rco_no: j.rco_no })
+  // Parked (other outlets' bookings) are not SA sales; Parking bookings marked Registered are (lib/park.ts).
+  const park = await getParkInfo().catch(() => null)
+  if (park) {
+    for (let i = sales.length - 1; i >= 0; i--) if (park.isParkedIn(sales[i].rco_no)) sales.splice(i, 1)
+    for (const p of park.out) if (p.registered_on?.startsWith(String(year))) sales.push({ advisor_code: null, advisor_name: p.advisor_name, reg_date: p.registered_on, rco_no: p.rco_no })
+  }
   const [{ data: orders }, { data: targets }, { data: open }] = await Promise.all([
     supabase.from('dealer_orders').select('advisor_name,rco_date').eq('active', true).gte('rco_date', monthStart),
     supabase.from('sa_targets').select('month,short_name,sales_target,order_commit').eq('year', year).lte('month', month),
