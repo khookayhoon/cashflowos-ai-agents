@@ -152,6 +152,20 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
     return true
   })
   const short = (n: string | null) => (n ? adv.short(n) : '—')
+  // Dropdowns for "Add a car not in Toyota's reports": model codes (Master Reference), colours seen in
+  // Toyota's reports / bookings (and on which models), and open bookings that have no car yet.
+  const formOpts = canTag ? await (async () => {
+    const { data: mc } = await supabase.from('model_codes').select('model_code,model,variant').order('model_code')
+    const models = (mc ?? []).map(m => ({ code: String(m.model_code), label: [m.model, m.variant].filter(Boolean).join(' ') }))
+    const colourMap = new Map<string, Set<string>>()
+    const addColour = (col: string | null, model: string | null) => { if (!col) return; const k = col.trim().toUpperCase(); if (!k) return; if (!colourMap.has(k)) colourMap.set(k, new Set()); if (model) colourMap.get(k)!.add(model) }
+    for (const c of [...nCars, ...n1Cars]) addColour(c.colour, c.model_code)
+    for (const b of openBookings) addColour(b.colour, b.model_code)
+    const colours = [...colourMap].map(([code, ms]) => ({ code, models: [...ms] })).sort((a, b) => a.code.localeCompare(b.code))
+    const bookings = openBookings.map(b => ({ rco_no: b.rco_no, model_code: b.model_code, colour: b.colour, customer: b.customer_name, sa: short(b.advisor_name), date: b.rco_date }))
+      .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+    return { models, colours, bookings }
+  })() : null
   const cur = longYm(month), nxt = longYm(nextMonth)
   const href = (t: 'n' | 'n1', extra: Record<string, string | null> = {}) => {
     const q = new URLSearchParams()
@@ -272,7 +286,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
               <Link href={href(tab, { f: 'sheet' })} className={`tk tk-link${pending.length ? ' tk-below' : ''}`}>
                 <p className="tk-l">Pending transfer / missing</p>
                 <p className="tk-v">{pending.length}</p>
-                <p className="tk-s">{pending.length ? `${pending.filter(c => c.pending_transfer).length} pending transfer from another outlet (Seq# only) · ${pending.filter(c => !c.pending_transfer).length} missing from Toyota reports` : 'every car in your sheet is in a Toyota report'}</p>
+                <p className="tk-s">{pending.length ? `${pending.filter(c => c.pending_transfer).length} pending transfer from another outlet (Seq# only) · ${pending.filter(c => !c.pending_transfer).length} missing from Toyota reports` : 'no cars waiting for a transfer'}</p>
               </Link>
             </div>
 
@@ -419,7 +433,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
       </div>
 
       <h2 className="stock-h">{tab === 'n' ? `N month FDP — ${cur}` : `N+1 month FDP — ${nxt}`}</h2>
-      {canTag ? <div style={{ margin: '4px 0 10px' }}><ManualCarForm outlets={allOutletOpts} defaultMonth={tab === 'n' ? month : nextMonth} /></div> : null}
+      {canTag ? <div style={{ margin: '4px 0 10px' }}><ManualCarForm outlets={allOutletOpts} defaultMonth={tab === 'n' ? month : nextMonth} models={formOpts?.models ?? []} colours={formOpts?.colours ?? []} bookings={formOpts?.bookings ?? []} /></div> : null}
       {allCars.length === 0 ? (
         <div className="empty">{tab === 'n'
           ? 'No stock yet — it’ll appear here after the first sync from Drive.'
