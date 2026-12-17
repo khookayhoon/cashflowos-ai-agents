@@ -190,16 +190,39 @@ export async function addManualCar(input: { type: string; from: string; month: s
   const from = clean(input?.from, 20).toUpperCase()
   if (!allOutlets.some(o => o.outlet_code.toUpperCase() === from)) return { ok: false, message: 'Choose the outlet it comes from.' }
   let customer: string | null = null, sa: string | null = null, orderModel: string | null = null
+  const colourIn = clean(input?.colour, 10).toUpperCase()
+  const n = (x: unknown) => String(x ?? '').replace(/\s+/g, '').toUpperCase()
+  // Cross-check with Toyota's reports before adding (owner, 17 Dec 2026).
+  if (chassis) {
+    const [{ data: inStock }, { data: sold }] = await Promise.all([
+      supabase.from('dealer_stock').select('stock_type').eq('active', true).eq('chassis_no', chassis).limit(1),
+      supabase.from('dealer_sales').select('reg_date').eq('chassis_no', chassis).limit(1),
+    ])
+    if (inStock?.length) return { ok: false, message: `Chassis ${chassis} is already in TOTAL_STOCK (${inStock[0].stock_type}) — no need to add it; use Edit on its Type instead.` }
+    if (sold?.length) return { ok: false, message: `Chassis ${chassis} is already sold (in the Sales Register).` }
+  }
+  if (seq) {
+    const [{ data: st }, { data: al }] = await Promise.all([
+      supabase.from('dealer_stock').select('chassis_no,model_code,fdp_month').eq('active', true).eq('fdp_seq', seq),
+      supabase.from('dealer_allocations').select('fdp_type,model_code,allocation_plan_date').eq('active', true).eq('fdp_seq', seq),
+    ])
+    const same = [...(st ?? []).filter(x => String(x.fdp_month ?? '').startsWith(month)), ...(al ?? []).filter(x => String(x.allocation_plan_date ?? '').startsWith(month))]
+    if (same.length) return { ok: false, message: `Seq# ${seq} (${month}) is already in Toyota’s report — use Edit on that car’s Type instead of adding it.` }
+  }
   if (rco) {
-    const { data: o } = await supabase.from('dealer_orders').select('customer_name,advisor_name,model_code').eq('rco_no', rco).maybeSingle()
+    const { data: o } = await supabase.from('dealer_orders').select('customer_name,advisor_name,model_code,ext_colour,matched_chassis').eq('rco_no', rco).maybeSingle()
     if (!o) return { ok: false, message: `Booking ${rco} isn’t in STM.` }
+    if (model && o.model_code && n(model) !== n(o.model_code)) return { ok: false, message: `Booking ${rco} is for ${o.model_code}, not ${model} — check the model code.` }
+    if (colourIn && o.ext_colour && n(colourIn) !== n(o.ext_colour)) return { ok: false, message: `Booking ${rco} is colour ${o.ext_colour}, not ${colourIn} — check the colour.` }
+    const { data: linked } = await supabase.from('dealer_stock').select('chassis_no').eq('active', true).eq('rco_no', rco).limit(1)
+    if (linked?.length) return { ok: false, message: `Booking ${rco} already has chassis ${linked[0].chassis_no} in TOTAL_STOCK.` }
     customer = o.customer_name; sa = o.advisor_name; orderModel = o.model_code
   }
   if (!model && !orderModel) return { ok: false, message: 'Key in the model code (or a booking that has one).' }
   const key = seq ? `${month}:${seq}` : `CH:${chassis}`
   const { error } = await supabase.from('records').upsert({
     sync_key: `manual_car:${key}`, category: 'manual_car', title: seq ? `Seq ${seq}` : chassis, status: 'active', amount: 0,
-    meta: { key, in_type: type, from_code: from, month, seq: seq || null, model_code: model || orderModel, colour: clean(input?.colour, 10).toUpperCase() || null, chassis: chassis || null, rco_no: rco || null, customer, sa, added_by: user.name ?? user.email, added_at: new Date().toISOString() },
+    meta: { key, in_type: type, from_code: from, month, seq: seq || null, model_code: model || orderModel, colour: colourIn || null, chassis: chassis || null, rco_no: rco || null, customer, sa, added_by: user.name ?? user.email, added_at: new Date().toISOString() },
   }, { onConflict: 'sync_key' })
   if (error) return { ok: false, message: `Could not save: ${error.message}` }
   await logActivity(user, 'manual_car_add', { key, type, from, rco: rco || null })

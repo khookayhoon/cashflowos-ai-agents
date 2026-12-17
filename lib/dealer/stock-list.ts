@@ -112,7 +112,7 @@ export async function getStockList(user: SessionUser): Promise<{
     all<StockTag>((a, b) => supabase.from('stock_tags').select('car_key,kind,rco_no,outlet,note,tagged_by,tagged_at').order('car_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_orders').select('rco_no,rco_date,model_code,ext_colour,opt_accy,customer_name,advisor_name,matched_chassis,jpj_reg').eq('active', true).order('rco_no').range(a, b)),
     all<Outlet>((a, b) => supabase.from('outlets').select('outlet_code,outlet_name').order('outlet_code').range(a, b)),
-    all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'manual_car').order('id').range(a, b)),
+    all<any>((a, b) => supabase.from('records').select('sync_key,status,meta').eq('category', 'manual_car').order('id').range(a, b)),
     all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'manual_out').order('id').range(a, b)),
     all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month,chassis_no').order('car_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,rco_no,model_code,customer_name,advisor_name,reg_date,invoice_date').gte('invoice_date', `${Number(month.slice(0, 4)) - 1}-01-01`).order('chassis_no').range(a, b)),
@@ -179,16 +179,37 @@ export async function getStockList(user: SessionUser): Promise<{
   const setFrom = (c: StockCar, code: string | null) => { if (code) { c.from_code = up(code); c.from_name = outletName.get(c.from_code) || c.from_code } }
   const kkhPlan = new Map(carPlans.map(r => [r.car_key, r]))
   // Cars added by hand (not in any Toyota report: D2D / pending transfer) — records 'manual_car'.
-  const manuals = manualRows.map(r => ({ ...(r.meta ?? {}), sync_key: r.sync_key }))
+  // Cross-check with Toyota (owner, 17 Dec 2026): a hand-added car counts as arrived when TOTAL_STOCK /
+  // FDPDetails shows the same chassis, the same booking (RCO#), or the same Seq#. Then Toyota's row is used,
+  // the Type / From carry over, and any difference in model code or colour is flagged.
+  const manuals = manualRows.filter(r => r.status !== 'matched').map(r => ({ ...(r.meta ?? {}), sync_key: r.sync_key }))
   const manualByCh = new Map(manuals.filter(m => m.chassis).map(m => [up(m.chassis), m]))
   const manualBySeq = new Map(manuals.filter(m => m.seq && m.month).map(m => [`${m.month}:${String(m.seq).trim()}`, m]))
+  const manualBySeqAny = new Map(manuals.filter(m => m.seq).map(m => [String(m.seq).trim(), m]))
+  const manualByRco = new Map(manuals.filter(m => m.rco_no).map(m => [up(m.rco_no), m]))
   const matchedManual = new Set<string>()
+  const newMatches: { m: any; c: StockCar }[] = []
+  const norm = (x: unknown) => up(x == null ? null : String(x)).replace(/\s+/g, '')
   const acc: Accounting = { auto: 0, kkh: 0, manual: 0, notSet: 0, out: 0, sold: 0 }
   for (const list of [cars, nextCars]) for (const c of list) {
     const k = kkhPlan.get(c.car_key)
     // A hand-added car that now shows up in Toyota's report: carry its Type / From over.
-    const m = (c.chassis && manualByCh.get(c.chassis)) || (c.month && c.seq && manualBySeq.get(`${c.month}:${String(c.seq).trim()}`)) || null
-    if (m) matchedManual.add(m.sync_key)
+    const m = (c.chassis && manualByCh.get(c.chassis))
+      || (c.export_rco && manualByRco.get(c.export_rco))
+      || (c.month && c.seq && manualBySeq.get(`${c.month}:${String(c.seq).trim()}`))
+      || (c.seq && (() => { const x = manualBySeqAny.get(String(c.seq).trim()); return x && x.model_code && norm(x.model_code) === norm(c.model_code) ? x : null })()) // other month: model must match too
+      || null
+    if (m && !matchedManual.has(m.sync_key)) {
+      matchedManual.add(m.sync_key)
+      newMatches.push({ m, c })
+      const diff: string[] = []
+      if (m.model_code && c.model_code && norm(m.model_code) !== norm(c.model_code)) diff.push(`model ${m.model_code} vs Toyota ${c.model_code}`)
+      if (m.colour && c.colour && norm(m.colour) !== norm(c.colour)) diff.push(`colour ${m.colour} vs Toyota ${c.colour}`)
+      if (m.rco_no && c.export_rco && up(m.rco_no) !== c.export_rco) diff.push(`booking ${m.rco_no} vs Toyota ${c.export_rco}`)
+      c.warning = diff.length
+        ? `Check: you added this car by hand (Seq ${m.seq ?? '—'}) — ${diff.join('; ')}`
+        : null
+    }
     if (k?.in_type) {
       c.plan_source = 'kkh'; c.plan_type = baseType(k.in_type); c.plan_month = k.month ?? c.month; setFrom(c, k.from_code)
     } else if (m?.in_type) {
@@ -239,6 +260,21 @@ export async function getStockList(user: SessionUser): Promise<{
       : 'Missing — added in KKH OS, not in any Toyota report yet'
     list.push(c)
   }
+  // Still-pending hand-added cars: point at Toyota rows that could be the same car (same model + colour,
+  // no booking yet or the same booking) so the owner can check.
+  for (const c of [...cars, ...nextCars]) {
+    if (c.type !== 'MANUAL' || !c.model_code) continue
+    const hits = [...cars, ...nextCars].filter(t => t.type !== 'MANUAL' && t.chassis && t.plan_source === 'auto' && norm(t.model_code) === norm(c.model_code) && (!c.colour || !t.colour || norm(t.colour) === norm(c.colour)) && (!t.export_rco || (c.rco && t.export_rco === c.rco)))
+    if (hits.length) c.warning = `${c.warning ?? ''} · Possible arrival in TOTAL_STOCK: ${hits.slice(0, 3).map(t => t.chassis).join(', ')}${hits.length > 3 ? ` +${hits.length - 3}` : ''} — same model & colour, check it`
+  }
+  // Remember matches so the car stays matched after it leaves Toyota's report (sold / out): the
+  // hand-added record becomes 'matched' and its Type / From move onto Toyota's car in car_plan.
+  if (newMatches.length) {
+    const nowIso = new Date().toISOString()
+    await supabase.from('car_plan').upsert(newMatches.filter(x => !kkhPlan.get(x.c.car_key)).map(({ m, c }) => ({ car_key: c.car_key, in_type: baseType(m.in_type), from_code: m.from_code ? up(m.from_code) : null, month: m.month ?? c.month, chassis_no: c.chassis, set_by: `${m.added_by ?? 'KKH OS'} (hand-added, matched to Toyota)`, set_at: nowIso })), { onConflict: 'car_key' })
+    for (const { m, c } of newMatches) await supabase.from('records').update({ status: 'matched', meta: { ...m, sync_key: undefined, matched_chassis: c.chassis, matched_key: c.car_key, matched_at: nowIso } }).eq('sync_key', m.sync_key)
+  }
+
   // Swap / D2D out recorded by hand for this month (records 'manual_out').
   for (const o of manualOutRows.map(r => r.meta ?? {})) {
     if (o.month && o.month !== month) continue

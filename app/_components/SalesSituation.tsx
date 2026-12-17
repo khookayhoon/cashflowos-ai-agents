@@ -7,7 +7,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const rowClass = (r: SituationRow) => (r.group === 'Others' ? 'others' : r.group === 'Unknown' ? 'unknown' : '')
 
-const STATUS_ORDER: CarStatus[] = ['Ready stock', 'In transit', 'FDP allocation', 'Matched (STM)', 'Tagged in KKH OS']
+const STATUS_ORDER: CarStatus[] = ['Ready stock', 'In transit', 'FDP allocation', 'Matched (STM)', 'Tagged in KKH OS', 'Pending transfer']
 const fmt = (d: string | null) => dmy(d)
 
 export default function SalesSituation({ s, shortName }: { s: Situation; shortName: (full: string | null) => string }) {
