@@ -233,14 +233,19 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
         const ffsFloor = ffs.filter(onFloor)
         const agedFfs = ffsFloor.filter(isAged).length
         const pending = cars.filter(c => c.type === 'MANUAL')
+        // FFS + tagged + marked D2D/swap out = the total (an out-marked car has no booking but isn't for sale).
+        const split = (list: StockCar[]) => {
+          const out = list.filter(c => !c.rco && isOutCar(c)).length
+          return `${list.filter(isFfs).length} FFS · ${list.filter(c => !!c.rco).length} tagged${out ? ` · ${out} D2D/swap out` : ''}`
+        }
         return (
           <div className="tss-page">
             <div className="tss-kpis order-kpis">
               <Link href={href(tab, { tag: null, type: null, f: null })} className="tk tk-link">
                 <p className="tk-l">Ready stock · In transit</p>
                 <p className="tk-v">{ready.length}<small> + {transit.length}</small></p>
-                <p className="tk-s"><b>Ready {ready.length}</b>: {ready.filter(isFfs).length} FFS · {ready.filter(c => !!c.rco).length} tagged</p>
-                <p className="tk-s"><b>In transit {transit.length}</b>: {transit.filter(isFfs).length} FFS · {transit.filter(c => !!c.rco).length} tagged</p>
+                <p className="tk-s"><b>Ready {ready.length}</b>: {split(ready)}</p>
+                <p className="tk-s"><b>In transit {transit.length}</b>: {split(transit)}</p>
               </Link>
               <Link href={href(tab, { f: 'nochassis' })} className="tk tk-link">
                 <p className="tk-l">{tab === 'n' ? `Pending Allocation ${fmtYm(month)}` : `Pending Allocation ${fmtYm(nextMonth)}`}</p>
