@@ -455,7 +455,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
             <p className="rowlabel">Out · {swapOut.length}</p>
             {swapOut.length ? (
               <table className="tbl ledger-tbl">
-                <thead><tr><th>Type</th><th>To</th><th>Seq #</th><th>Model Code</th><th>Colour</th><th>Source</th><th>Note</th></tr></thead>
+                <thead><tr><th>Type</th><th>To</th><th>Seq #</th><th>Model Code</th><th>Colour</th><th>Source</th><th>Note</th>{canTag ? <th>Transfer cancelled?</th> : null}</tr></thead>
                 <tbody>{swapOut.map(o => (
                   <tr key={o.key}>
                     <td data-label="Type"><span className="pill rejected">{o.kind}</span></td>
@@ -465,6 +465,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
                     <td data-label="Colour">{o.colour ?? '—'}</td>
                     <td data-label="Source">{o.source}</td>
                     <td data-label="Note">{o.note ?? '—'}</td>
+                    {canTag ? <td data-label="Transfer cancelled?">{o.tag_key ? <StockTagCell carKey={o.tag_key} options={[]} outlets={outletOpts} current={{ kind: o.kind === 'D2D out' ? 'd2d_out' : 'swap_out', rco_no: null, outlet: o.to_code, note: o.note }} /> : <span className="muted">—</span>}</td> : null}
                   </tr>))}</tbody>
               </table>
             ) : <p className="dt-none">No Swap/D2D out this month.</p>}

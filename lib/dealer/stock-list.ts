@@ -79,7 +79,7 @@ export type ToyotaSwap = { type: 'SWAP_IN' | 'SWAP_OUT'; seq: string | null; mod
 /** Our own outlet code (bookings are 331R…) — never a transfer-out destination. */
 export const OWN_OUTLET = '331'
 
-export type OutCar = { key: string; kind: 'Swap out' | 'D2D out'; seq: string | null; chassis: string | null; model_code: string | null; group: ModelGroup | 'Unknown'; colour: string | null; to_code: string | null; to_name: string | null; source: 'Toyota' | 'Your sheet' | 'KKH OS'; note: string | null }
+export type OutCar = { key: string; kind: 'Swap out' | 'D2D out'; seq: string | null; chassis: string | null; model_code: string | null; group: ModelGroup | 'Unknown'; colour: string | null; to_code: string | null; to_name: string | null; source: 'Toyota' | 'Your sheet' | 'KKH OS'; note: string | null; tag_key?: string | null /* KKH OS tag — removing it cancels the transfer */ }
 export type SoldCar = { chassis: string; model_code: string | null; group: ModelGroup | 'Unknown'; customer: string | null; advisor_name: string | null; reg_date: string | null; invoice_date: string | null; plan_type: string | null; from_code: string | null }
 export type Accounting = { sheetRows: number; inList: number; manual: number; out: number; sold: number; notInSheet: number }
 
@@ -230,7 +230,7 @@ export async function getStockList(user: SessionUser): Promise<{
       if (outTag && outTag.kind !== 'order') {
         if (countIt) acc.out++
         const oc = outTag.outlet ? up(outTag.outlet) : null
-        sheetOut.push({ key: `K:${outTag.car_key}`, kind: outTag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no ? up(p.chassis_no) : null, model_code: p.model_code, group: groupOf(map, p.model_code), colour: cleanColour(p.colour), to_code: oc, to_name: oc ? outletName.get(oc) ?? null : null, source: 'KKH OS', note: outTag.note ?? null })
+        sheetOut.push({ key: `K:${outTag.car_key}`, kind: outTag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no ? up(p.chassis_no) : null, model_code: p.model_code, group: groupOf(map, p.model_code), colour: cleanColour(p.colour), to_code: oc, to_name: oc ? outletName.get(oc) ?? null : null, source: 'KKH OS', note: outTag.note ?? null, tag_key: outTag.car_key })
         continue
       }
       if (countIt) acc.manual++
@@ -327,9 +327,13 @@ export async function getStockList(user: SessionUser): Promise<{
     const to = String(a.remarks ?? '').match(/swapped\s+with\s+([A-Z0-9]+)/i)?.[1]?.toUpperCase() ?? null
     pushOut({ key: `T:${a.alloc_key}`, kind: 'Swap out', seq: a.fdp_seq, chassis: a.chassis_no ? up(a.chassis_no) : null, model_code: a.model_code, group: groupOf(map, a.model_code), colour: cleanColour(a.colour), to_code: to, to_name: to ? outletName.get(to) ?? null : null, source: 'Toyota', note: a.remarks })
   }
-  for (const c of cars) if (c.tag && c.tag.kind !== 'order' && !c.export_rco) {
-    pushOut({ key: `K:${c.car_key}`, kind: c.tag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: c.seq, chassis: c.chassis, model_code: c.model_code, group: c.group, colour: c.colour, to_code: c.outlet_code, to_name: c.outlet_name, source: 'KKH OS', note: c.tag.note })
+  for (const c of [...cars, ...nextCars]) if (c.tag && c.tag.kind !== 'order' && !c.export_rco) {
+    pushOut({ key: `K:${c.car_key}`, kind: c.tag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: c.seq, chassis: c.chassis, model_code: c.model_code, group: c.group, colour: c.colour, to_code: c.outlet_code, to_name: c.outlet_name, source: 'KKH OS', note: c.tag.note, tag_key: c.car_key })
   }
+  // Owner (17 Dec 2026): a car marked swap / D2D out is no longer our stock — take it out of every list
+  // and count. It shows only under Swap/D2D out; removing the tag there (transfer cancelled) brings it back.
+  const isGone = (c: StockCar) => !c.export_rco && !!c.tag && c.tag.kind !== 'order'
+  for (const list of [cars, nextCars]) for (let i = list.length - 1; i >= 0; i--) if (isGone(list[i])) list.splice(i, 1)
   swapOut.sort((a, b) => up(a.model_code).localeCompare(up(b.model_code)))
   const planByCh = new Map(planRows.filter(p => p.chassis_no).map(p => [up(p.chassis_no), p]))
   const inMonth = (d: string | null) => !!d && d.slice(0, 7) === month
