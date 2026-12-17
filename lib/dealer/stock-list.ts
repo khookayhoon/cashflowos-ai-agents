@@ -37,6 +37,7 @@ export type StockCar = {
   customer: string | null        // null when hidden from this user
   sa: string | null              // advisor full name
   warning: string | null
+  pending_transfer?: boolean // only in the owner's FDP N sheet: Seq# known, waiting for the other outlet's transfer
   outlet_code: string | null     // transfer out: outlet code / name (Master Reference › Outlets)
   outlet_name: string | null
   from_code: string | null       // outlet the car came from: swap-in partner, else our own outlet
@@ -102,11 +103,11 @@ export async function getStockList(user: SessionUser): Promise<{
     all<any>((a, b) => supabase.from('dealer_stock').select('stock_key,stock_type,fdp_month,fdp_seq,ap_date,di_date,outlet_receipt_date,model_code,chassis_no,ext_colour,opt_accy,model_year,rco_no').eq('active', true).order('stock_key').range(a, b)),
     all<any>((a, b) => supabase.from('dealer_allocations').select('alloc_key,fdp_type,fdp_seq,allocation_plan_date,di_date,model_code,chassis_no,colour,opt_accy,rco_no,remarks').eq('active', true).order('alloc_key').range(a, b)),
     all<StockTag>((a, b) => supabase.from('stock_tags').select('car_key,kind,rco_no,outlet,note,tagged_by,tagged_at').order('car_key').range(a, b)),
-    all<any>((a, b) => supabase.from('dealer_orders').select('rco_no,rco_date,model_code,ext_colour,opt_accy,customer_name,advisor_name,matched_chassis').eq('active', true).order('rco_no').range(a, b)),
+    all<any>((a, b) => supabase.from('dealer_orders').select('rco_no,rco_date,model_code,ext_colour,opt_accy,customer_name,advisor_name,matched_chassis,jpj_reg').eq('active', true).order('rco_no').range(a, b)),
     all<Outlet>((a, b) => supabase.from('outlets').select('outlet_code,outlet_name').order('outlet_code').range(a, b)),
     all<any>((a, b) => supabase.from('fdp_plan').select('*').order('plan_key').range(a, b)),
     all<any>((a, b) => supabase.from('car_plan').select('car_key,in_type,from_code,month').order('car_key').range(a, b)),
-    all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,model_code,customer_name,advisor_name,reg_date,invoice_date').gte('invoice_date', `${Number(month.slice(0, 4)) - 1}-01-01`).order('chassis_no').range(a, b)),
+    all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,rco_no,model_code,customer_name,advisor_name,reg_date,invoice_date').gte('invoice_date', `${Number(month.slice(0, 4)) - 1}-01-01`).order('chassis_no').range(a, b)),
   ])
   const outletName = new Map(outletRows.map(o => [up(o.outlet_code), o.outlet_name]))
   const outlets = outletRows.filter(o => up(o.outlet_code) !== OWN_OUTLET)
@@ -203,6 +204,10 @@ export async function getStockList(user: SessionUser): Promise<{
   // Every row of the owner's sheet must be accounted for: in the list, out (swap/D2D), sold, or
   // a manual car that no Toyota report shows (D2D bought on credit) — those join the list.
   const soldChassis = new Set(salesRows.map(s => up(s.chassis_no)))
+  // A sheet row whose booking is registered (in the Sales Register, or STM "JPJ Reg" = Y) is done — not stock.
+  const soldRco = new Set(salesRows.map(s => up(s.rco_no)).filter(Boolean))
+  const orderOf = new Map(openOrders.map(o => [up(o.rco_no), o]))
+  const isRegisteredRco = (rco: string | null) => !!rco && (soldRco.has(up(rco)) || !!orderOf.get(up(rco))?.jpj_reg)
   const toyotaOutSeq = new Map(alloc.filter(a => up(a.fdp_type) === 'SWAP_OUT').map(a => [String(a.fdp_seq).trim(), a]))
   const outCode = (loc: string | null) => { const c = up(loc).split(/[\/\\\s]/)[0]; return c && c !== OWN_OUTLET && c !== 'IQH' ? c : null }
   const sheetOut: OutCar[] = []
@@ -212,19 +217,35 @@ export async function getStockList(user: SessionUser): Promise<{
       if (countIt) acc.sheetRows++
       if (matchedPlan.has(p.plan_key)) { if (countIt) acc.inList++; continue }
       if (p.chassis_no && soldChassis.has(up(p.chassis_no))) { if (countIt) acc.sold++; continue }
+      if (isRegisteredRco(p.rco_no)) { if (countIt) acc.sold++; continue }
       const to = /^(swap|d2d)/i.test(p.status ?? '') ? outCode(p.location) : null
       if (to || (p.seq && toyotaOutSeq.has(String(p.seq).trim()))) {
         if (countIt) acc.out++
         if (to) sheetOut.push({ key: `S:${p.plan_key}`, kind: /d2d/i.test(p.status ?? '') ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no, model_code: p.model_code, group: groupOf(map, p.model_code), colour: p.colour, to_code: to, to_name: outletName.get(to) ?? null, source: 'Your sheet', note: p.status })
         continue
       }
-      if (countIt) acc.manual++
+      // Marked D2D / swap out in KKH OS (Stock tab) → it has left: show it under Swap / D2D out, not as stock.
       const m = toYm(p.month_label, ref) ?? ref
-      const c = base(keyOf(m, p.seq, `SHEET:${p.plan_key}`), 'MANUAL', m, { model_code: p.model_code, opt_accy: p.accy && p.accy !== '0' ? p.accy : null, fdp_seq: p.seq, chassis_no: p.chassis_no, model_year: p.model_year ? Number(p.model_year) || null : null, di_date: null }, p.colour)
+      const outTag = tagOf.get(keyOf(m, p.seq, `SHEET:${p.plan_key}`)) ?? (p.seq ? tags.find(t => t.kind !== 'order' && t.car_key.endsWith(`:${String(p.seq).trim()}`)) : undefined)
+      if (outTag && outTag.kind !== 'order') {
+        if (countIt) acc.out++
+        const oc = outTag.outlet ? up(outTag.outlet) : null
+        sheetOut.push({ key: `K:${outTag.car_key}`, kind: outTag.kind === 'd2d_out' ? 'D2D out' : 'Swap out', seq: p.seq, chassis: p.chassis_no ? up(p.chassis_no) : null, model_code: p.model_code, group: groupOf(map, p.model_code), colour: cleanColour(p.colour), to_code: oc, to_name: oc ? outletName.get(oc) ?? null : null, source: 'KKH OS', note: outTag.note ?? null })
+        continue
+      }
+      if (countIt) acc.manual++
+      // Model code / chassis missing in the sheet → take them from the booking in STM when it has them.
+      const ord = p.rco_no ? orderOf.get(up(p.rco_no)) : null
+      const c = base(keyOf(m, p.seq, `SHEET:${p.plan_key}`), 'MANUAL', m, { model_code: p.model_code || ord?.model_code || null, opt_accy: p.accy && p.accy !== '0' ? p.accy : null, fdp_seq: p.seq, chassis_no: p.chassis_no || ord?.matched_chassis || null, model_year: p.model_year ? Number(p.model_year) || null : null, di_date: null }, p.colour || ord?.ext_colour || null)
       c.plan_source = 'sheet'; c.plan_type = p.in_type ?? null; c.plan_month = m
       if (p.from_code) { c.from_code = up(p.from_code); c.from_name = outletName.get(c.from_code) || c.from_code }
       if (p.rco_no) { c.rco = up(p.rco_no); c.rco_source = 'sheet'; c.customer = p.customer; c.sa = p.sa_name }
-      c.warning = 'Only in your FDP N sheet — not in any Toyota report yet'
+      // Owner (17 Dec 2026): these are cars still pending transfer from another outlet — only the Seq# is known.
+      // Missing = in the sheet with a chassis (or from our own outlet) but in no Toyota report.
+      c.pending_transfer = !c.chassis && !!c.from_code && c.from_code !== OWN_OUTLET
+      c.warning = c.pending_transfer
+        ? `Pending transfer from ${c.from_name ?? c.from_code} — Seq# only, not in any Toyota report yet`
+        : 'Missing — only in your FDP N sheet, not in any Toyota report yet'
       list.push(c)
     }
   }

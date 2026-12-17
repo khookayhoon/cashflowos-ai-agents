@@ -46,7 +46,7 @@ const QUICK: Array<[string, string, (c: StockCar) => boolean]> = [
   ['ffs', 'FFS', isFfs],
   ['aged', `Aged > ${AGED} days`, isAged],
   ['nochassis', 'No chassis yet', c => !c.chassis],
-  ['sheet', 'Only in your sheet', c => c.type === 'MANUAL'],
+  ['sheet', 'Pending transfer', c => c.type === 'MANUAL'],
 ]
 
 function CarTable({ rows, canTag, openBookings, outlets, allOutlets, short }: {
@@ -228,23 +228,20 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
       {(() => {
         const ready = cars.filter(onFloor)
         const transit = cars.filter(c => c.type === 'IN_TRANSIT')
-        const fdp = cars.filter(c => c.type !== 'STOCK' && c.type !== 'IN_TRANSIT')
+        const fdp = cars.filter(c => c.type !== 'STOCK' && c.type !== 'IN_TRANSIT' && c.type !== 'MANUAL') // pending transfers have their own box
         const ffs = cars.filter(isFfs)
         const ffsFloor = ffs.filter(onFloor)
         const agedFfs = ffsFloor.filter(isAged).length
+        const pending = cars.filter(c => c.type === 'MANUAL')
         return (
           <div className="tss-page">
             <div className="tss-kpis order-kpis">
               <Link href={href(tab, { tag: null, type: null, f: null })} className="tk tk-link">
-                <p className="tk-l">Ready stock</p>
-                <p className="tk-v">{ready.length}</p>
-                <p className="tk-s">{ready.filter(isFfs).length} FFS · {ready.filter(c => !!c.rco).length} tagged</p>
+                <p className="tk-l">Ready stock · In transit</p>
+                <p className="tk-v">{ready.length}<small> + {transit.length}</small></p>
+                <p className="tk-s"><b>Ready {ready.length}</b>: {ready.filter(isFfs).length} FFS · {ready.filter(c => !!c.rco).length} tagged</p>
+                <p className="tk-s"><b>In transit {transit.length}</b>: {transit.filter(isFfs).length} FFS · {transit.filter(c => !!c.rco).length} tagged</p>
               </Link>
-              <div className="tk">
-                <p className="tk-l">In transit</p>
-                <p className="tk-v">{transit.length}</p>
-                <p className="tk-s">{transit.filter(isFfs).length} FFS · {transit.filter(c => !!c.rco).length} tagged</p>
-              </div>
               <Link href={href(tab, { f: 'nochassis' })} className="tk tk-link">
                 <p className="tk-l">{tab === 'n' ? `Pending Allocation ${fmtYm(month)}` : `Pending Allocation ${fmtYm(nextMonth)}`}</p>
                 <p className="tk-v">{fdp.length}</p>
@@ -260,6 +257,11 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
                 <p className="tk-v">{swapIn.length} in · {swapOut.length} out</p>
                 <p className="tk-s">{cur} — lists below</p>
               </div>
+              <Link href={href(tab, { f: 'sheet' })} className={`tk tk-link${pending.length ? ' tk-below' : ''}`}>
+                <p className="tk-l">Pending transfer / missing</p>
+                <p className="tk-v">{pending.length}</p>
+                <p className="tk-s">{pending.length ? `${pending.filter(c => c.pending_transfer).length} pending transfer from another outlet (Seq# only) · ${pending.filter(c => !c.pending_transfer).length} missing from Toyota reports` : 'every car in your sheet is in a Toyota report'}</p>
+              </Link>
             </div>
 
             <p className="rowlabel">Stock by model · click a model to show its cars</p>
