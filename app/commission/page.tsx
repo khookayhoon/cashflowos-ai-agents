@@ -67,7 +67,7 @@ export default async function Commission({ searchParams }: { searchParams: Promi
           <div className="tk">
             <p className="tk-l">TSS — paid separately</p>
             <p className="tk-v">{isAdvisor ? pick?.tss ?? 0 : totals.tss}<small> packages</small></p>
-            <p className="tk-s">{(isAdvisor ? pick?.tssRm : totals.tssRm) == null ? 'TSS rate not set — Comm Rules › TSS package' : `≈ ${rm(isAdvisor ? pick?.tssRm : totals.tssRm)}`}</p>
+            <p className="tk-s">{(isAdvisor ? pick?.tssRm : totals.tssRm) == null ? 'A package isn’t in the TSS price list — set Comm Rules › TSS package' : `≈ ${rm(isAdvisor ? pick?.tssRm : totals.tssRm)} · per package from Toyota’s TSS price list (1 Nov 2026)`}</p>
           </div>
           <div className={`tk${notKeyed ? ' tk-below' : ''}`}>
             <p className="tk-l">Memos in force</p>

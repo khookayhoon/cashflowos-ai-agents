@@ -18,6 +18,7 @@ import { ALL_GROUPS, groupOf } from '@/lib/model-defs'
 import { TSS_FLAG_LABEL, type TssFlag } from '@/lib/dealer/tss-rules'
 import { dmy } from '@/lib/fmt-date'
 import { TSS_SHARE } from '@/lib/sa-kpi-defs'
+import { TSS_PRICES, tssOffer, type TssPrice } from '@/lib/tss-prices'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,6 +27,10 @@ const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 1000) / 1
 
 type Line = { name: string; carsY: number; tssY: number; carsM: number; tssM: number }
 const line = (name: string): Line => ({ name, carsY: 0, tssY: 0, carsM: 0, tssM: 0 })
+
+/** TSS chances: the package to offer — price, what the customer saves, what the SA earns. */
+const offerCell = (p: TssPrice | null) =>
+  p ? <td><b>{rm(p.price)}</b><span className="dt-sub">saves {rm(p.total)} · SA {rm(p.comm)}</span></td> : <td className="muted">—</td>
 
 export default async function Tss({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const user = await requireUser(['owner', 'manager', 'executive', 'advisor'])
@@ -192,7 +197,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
         </header>
         {chances.length === 0 ? <p className="lb-note">No open chances — every car registered in the last {WINDOW} days has TSS. 👍</p> : (
           <table className="tbl age-grid">
-            <thead><tr><th>Customer</th>{seeAll ? <th>SA</th> : null}<th>Car</th><th>Registered</th><th>Days left</th></tr></thead>
+            <thead><tr><th>Customer</th>{seeAll ? <th>SA</th> : null}<th>Car</th><th>Registered</th><th>3 years</th><th>5 years</th><th>Days left</th></tr></thead>
             <tbody>
               {chances.map(c => (
                 <tr key={c.s.chassis_no}>
@@ -200,6 +205,7 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
                   {seeAll ? <td>{c.sa}</td> : null}
                   <td>{c.group}<span className="dt-sub">{c.s.model_code ?? '—'}</span></td>
                   <td>{dmy(c.s.reg_date)}</td>
+                  {(() => { const o = tssOffer(c.s.model_code); return <>{offerCell(o.y3)}{offerCell(o.y5)}</> })()}
                   <td className={c.left <= 7 ? 'neg' : ''}><b>{c.left}</b> day{c.left === 1 ? '' : 's'}</td>
                 </tr>
               ))}
@@ -207,6 +213,35 @@ export default async function Tss({ searchParams }: { searchParams: Promise<{ sh
           </table>
         )}
       </section>
+
+      <details className="fold">
+        <summary>TSS price list — Peninsular &amp; East Malaysia, 3 and 5 years (Toyota, 1 Nov 2026)</summary>
+        {([5, 3] as const).map(y => (
+          <section key={y} className="lb-card model-card">
+            <header className="lb-head">
+              <div className="lb-tabs"><span className="on lb-tab-static">{y} YEARS</span></div>
+              <span className="lb-title">Retail vs TSS price · what the customer saves · SA commission per package</span>
+            </header>
+            <table className="tbl age-grid">
+              <thead><tr><th>Package</th><th>Retail</th><th>TSS price</th><th>Customer saves</th><th>Maintenance savings</th><th>Total savings</th><th>SA commission</th><th>Model codes</th></tr></thead>
+              <tbody>
+                {TSS_PRICES.filter(p => p.years === y).map((p, i) => (
+                  <tr key={`${p.pkg}-${i}`}>
+                    <td><b>{p.pkg}</b></td>
+                    <td>{rm(p.retail)}</td>
+                    <td><b>{rm(p.price)}</b></td>
+                    <td>{rm(p.saving)}</td>
+                    <td>{rm(p.maint)}</td>
+                    <td>{rm(p.total)}</td>
+                    <td><b>{rm(p.comm)}</b></td>
+                    <td className="det-sa">{p.codes.join(', ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ))}
+      </details>
 
       <p className="rowlabel">By model — Sales-team TSS vs cars sold · all models {pct(salesTss.length, carsY.length)} YTD, {pct(tssM.length, carsM.length)} MTD</p>
       <TssBoard

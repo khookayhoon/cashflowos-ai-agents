@@ -5,6 +5,7 @@ import { getModelGroupMap } from './models'
 import { groupOf } from './model-defs'
 import { getSituation } from './situation'
 import { getParkInfo } from './park'
+import { tssMatch } from './tss-prices'
 import type { CommConfig, CommRate } from './dealer/reference'
 
 // Commission estimate (owner, 16 Dec 2026): "roughly how much an advisor earns if their cars
@@ -83,7 +84,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     getSituation().catch(() => null),
     getAdvisors(),
     getModelGroupMap(),
-    all<any>((a, b) => supabase.from('records').select('meta').eq('category', 'tss').order('id').range(a, b)),
+    all<any>((a, b) => supabase.from('records').select('amount,meta').eq('category', 'tss').order('id').range(a, b)),
   ])
   const config: CommConfig | null = cfgRow?.meta ? { rates: cfgRow.meta.rates ?? [], tiers: cfgRow.meta.tiers ?? [], rules: cfgRow.meta.rules ?? {} } : null
   const memos = memoRows.map(memoFrom)
@@ -153,15 +154,21 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
   }
 
   // TSS packages this month credited to each SA (Sales team, counted) — paid separately.
+  // SA commission per package from Toyota's TSS price list (lib/tss-prices.ts, 1 Nov 2026: e.g. TSS5 Vios RM200,
+  // TSS3 Vios RM130); a package not in the list falls back to Comm Rules › TSS package.
+  const tssRate = n(config?.rules?.['tss package'])
   const tssBy = new Map<string, number>()
+  const tssRmBy = new Map<string, number | null>()
   for (const r of tssRows) {
     const mm = r.meta ?? {}
     if (mm.team !== 'sales' || !mm.counts) continue
     if (!String(mm.count_date ?? mm.or_date ?? '').startsWith(month)) continue
     const sa = String(mm.advisor ?? '')
     tssBy.set(sa, (tssBy.get(sa) ?? 0) + 1)
+    const comm = tssMatch(mm.model_code, mm.amount ?? r.amount, mm.valid_from, mm.valid_till)?.comm ?? tssRate
+    const cur = tssRmBy.has(sa) ? tssRmBy.get(sa)! : 0
+    tssRmBy.set(sa, cur == null || comm == null ? null : cur + comm)
   }
-  const tssRate = n(config?.rules?.['tss package'])
 
   const sas: CommSa[] = []
   for (const [sa, cars] of bySa) {
@@ -193,7 +200,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     const ifAllRm = ifAll.reduce((s, c) => s + c.total, 0)
     const tss = tssBy.get(sa) ?? 0
     sas.push({
-      sa, registered, possible: allCount - registered, certainRm, possibleRm: ifAllRm - certainRm, tss, tssRm: tssRate != null ? tss * tssRate : null,
+      sa, registered, possible: allCount - registered, certainRm, possibleRm: ifAllRm - certainRm, tss, tssRm: tss ? tssRmBy.get(sa) ?? null : 0,
       cars: ifAll.sort((a, b) => (a.status === b.status ? (a.date ?? '').localeCompare(b.date ?? '') : a.status === 'registered' ? -1 : 1)),
     })
   }
