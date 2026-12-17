@@ -55,9 +55,14 @@ export default function SaleBoard({ entries, monthLabel, active }: { entries: Sa
           {tab === 'month' ? (
             <span className="mb-line">
               <b>Registered</b> {e.month.registered}{e.month.commit != null ? ` / ${e.month.commit} commit` : ''}
-              {e.month.expected != null ? <> · <span className={red(e.month.registered < e.month.expected)}>{e.month.expected} expected by today</span></> : null}
+              {e.month.expected != null ? <> · <span className={red(e.month.registered < e.month.expected)}>{e.month.expected} expected by today</span>
+                {/* Shortfall vs today's pace (owner, 17 Dec 2026) */}
+                {e.month.registered < e.month.expected
+                  ? <b className="neg"> ({e.month.expected - e.month.registered} short)</b>
+                  : e.month.registered > e.month.expected ? <span className="pct-ok"> (+{e.month.registered - e.month.expected} ahead)</span> : <span className="pct-ok"> (on pace)</span>}</> : null}
               {' '}· {e.month.coming} on the way{e.month.coming ? <> ({e.month.dated ?? 0} registering this month{e.month.noDate ? <>, <span className="neg">{e.month.noDate} no date</span></> : null})</> : null} · forecast <b>{e.month.forecast}</b>
               {e.month.commit != null ? <span className={red(e.month.forecast < e.month.commit)}> vs {e.month.commit}</span> : null}
+              {e.month.commit != null && e.month.forecast < e.month.commit ? <b className="neg"> — {e.month.commit - e.month.forecast} short at month-end</b> : null}
             </span>
           ) : (
             <span className="mb-line">
