@@ -276,6 +276,21 @@ export async function getStockList(user: SessionUser): Promise<{
     for (const { m, c } of newMatches) await supabase.from('records').update({ status: 'matched', meta: { ...m, sync_key: undefined, matched_chassis: c.chassis, matched_key: c.car_key, matched_at: nowIso } }).eq('sync_key', m.sync_key)
   }
 
+  // A hand-added car that matched Toyota's row: its booking tag was saved on the hand-added key
+  // (month:Seq#). Move it onto Toyota's car so the car shows as tagged, not FFS (owner, 18 Dec 2026).
+  const retag = [
+    ...manualRows.filter(r => r.status === 'matched').map(r => r.meta ?? {}),
+    ...newMatches.map(x => ({ ...x.m, matched_key: x.c.car_key })),
+  ]
+  for (const m of retag) {
+    const from = m.key as string | undefined, to = m.matched_key as string | undefined
+    if (!from || !to || from === to) continue
+    const t = tagOf.get(from)
+    if (!t || tagOf.get(to)) continue
+    const { error } = await supabase.from('stock_tags').update({ car_key: to }).eq('car_key', from)
+    if (!error) { tagOf.delete(from); tagOf.set(to, { ...t, car_key: to }) }
+  }
+
   // Swap / D2D out recorded by hand for this month (records 'manual_out').
   for (const o of manualOutRows.map(r => r.meta ?? {})) {
     if (o.month && o.month !== month) continue
