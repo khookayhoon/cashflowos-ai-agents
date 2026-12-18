@@ -46,7 +46,7 @@ const HILUX_Q5 = starts('GUN126R-DETHXEQ5')
 const HILUX_Q6 = starts('GUN126R-DETHXEQ6')
 const FORTUNER = starts('GUN156R', 'GUN165R', 'TGN156R')
 const YARIS_IMP = (code: string) => /^NSP151R-.*2[EF]$/.test(C(code))   // the new Yaris (suffix 2F / 2E)
-const YARIS_ALL = starts('NSP151R', 'NGC200R', 'NYC200R')                   // "Yaris (all models)" incl. Yaris Cross
+const YARIS_ALL = starts('NSP151R')                                          // "Yaris (all models)" = hatchback only, NOT Yaris Cross (owner, 18 Dec 2026)
 const VELOZ = starts('W151RE')
 const CROSS_ALL = starts('ZSG10R', 'ZVG10R')
 
