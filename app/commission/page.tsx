@@ -12,6 +12,7 @@ import { dmy } from '@/lib/fmt-date'
 import MemoUpload from '@/app/_components/MemoUpload'
 import CommInputCell from '@/app/_components/CommInputCell'
 import { deleteMemo } from './actions'
+import { MEMOS } from '@/lib/hiewa-memos'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,6 +35,9 @@ export default async function Commission({ searchParams }: { searchParams: Promi
   const pick = isAdvisor ? data.sas[0] ?? null : data.sas.find(s => s.sa === sp.sa) ?? null
   const canEditCar = (c: CommCar) => user.role === 'owner' || user.role === 'manager' || (isAdvisor && c.sa === me)
   const notKeyed = (pick?.cars ?? []).filter(c => c.input.ins_comm == null && c.input.discount == null).length
+  // Hiewa memos for this month (lib/hiewa-memos.ts) — applied per car on the Commission tab.
+  const monthMemos = MEMOS.filter(mm => mm.regFrom.slice(0, 7) === data.month)
+  const yn = (b: boolean) => (b ? 'Yes' : <span className="neg">No</span>)
   const applyOptions = [{ value: 'ALL', label: 'All models' }, ...MODEL_GROUPS.map(g => ({ value: g.toUpperCase(), label: g }))]
 
   return (
@@ -46,6 +50,16 @@ export default async function Commission({ searchParams }: { searchParams: Promi
           Commission rates aren’t filled in yet — fill <b>Targets &amp; Commitments › Comm Rates</b> (Base RM per model code), <b>Comm Tiers</b> and <b>Comm Rules</b>, then sync. Until then the base shows RM 0.
         </div>
       ) : null}
+
+      {(() => {
+        const r = data.config?.rules ?? {}
+        const miss = [['hp comm', 'HP comm'], ['insurance comm', 'Insurance comm']].filter(([k]) => r[k] == null).map(([, l]) => l)
+        return miss.length ? (
+          <div className="banner warn">
+            Hiewa memo comm is on. Add {miss.map((l, i) => <span key={l}>{i ? ' and ' : ''}<b>{l}</b></span>)} (RM per car) as rows in <b>Targets &amp; Commitments › Comm Rules</b>, and the <b>Base</b> for “Full Comm” models (Vios G, Fortuner) in <b>Comm Rates</b>, then sync.
+          </div>
+        ) : null
+      })()}
 
       <div className="tss-page">
         <div className="tss-kpis order-kpis">
@@ -62,7 +76,7 @@ export default async function Commission({ searchParams }: { searchParams: Promi
           <div className="tk">
             <p className="tk-l">If all register</p>
             <p className="tk-v">{rm(isAdvisor ? (pick?.certainRm ?? 0) + (pick?.possibleRm ?? 0) : totals.certain + totals.possible)}</p>
-            <p className="tk-s">certain + possible (tier bonus counted at the bigger number of cars)</p>
+            <p className="tk-s">certain + possible (incentive steps counted at the bigger number of cars)</p>
           </div>
           <div className="tk">
             <p className="tk-l">TSS — paid separately</p>
@@ -71,8 +85,8 @@ export default async function Commission({ searchParams }: { searchParams: Promi
           </div>
           <div className={`tk${notKeyed ? ' tk-below' : ''}`}>
             <p className="tk-l">Memos in force</p>
-            <p className="tk-v">{data.memos.filter(mm => mm.valid_from <= new Date().toISOString().slice(0, 10) && (!mm.valid_to || mm.valid_to >= new Date().toISOString().slice(0, 10))).length}</p>
-            <p className="tk-s">{pick && notKeyed ? <span className="neg">{notKeyed} car{notKeyed === 1 ? '' : 's'} without discount / insurance keyed in</span> : 'Hiewa incentive / deduction memos — list below'}</p>
+            <p className="tk-v">{monthMemos.length + data.memos.filter(mm => mm.valid_from <= new Date().toISOString().slice(0, 10) && (!mm.valid_to || mm.valid_to >= new Date().toISOString().slice(0, 10))).length}</p>
+            <p className="tk-s">{monthMemos.map(mm => mm.ref).join(' · ') || 'Hiewa memos — list below'}{pick && notKeyed ? <><br /><span className="neg">{notKeyed} car{notKeyed === 1 ? '' : 's'} without discount / insurance keyed in</span></> : null}</p>
           </div>
         </div>
 
@@ -145,11 +159,43 @@ export default async function Commission({ searchParams }: { searchParams: Promi
                   ))}
                 </tbody>
               </table>
-              <p className="lb-note model-note">Per car: base + accessories (if ticked) + tier bonus + memo incentives − memo deductions + insurance commission − cash buyer − no Hiewa insurance (when insurance commission is 0 / blank) − over-discount ((discount − max discount) × deduct %). A car never goes below RM 0. Cars “on the way” count only if they register this month.</p>
+              <p className="lb-note model-note">{monthMemos.length
+                ? 'Per car (Hiewa memo): net comm for the model (or full comm) + HP comm + insurance comm (where the memo says Yes) − RM600 no loan − RM150 no insurance + model incentive at the SA’s unit step + volume incentive for that unit + 40% extra for an order taken before this month at a lower discount. A car never goes below RM 0.'
+                : 'Per car: base + accessories (if ticked) + tier bonus + memo incentives − memo deductions + insurance commission − cash buyer − no Hiewa insurance (when insurance commission is 0 / blank) − over-discount ((discount − max discount) × deduct %). A car never goes below RM 0.'} Cars “on the way” count only if they register this month.</p>
             </section>
           </>
         ) : !isAdvisor && data.sas.length ? (
           <p className="cap">Click an SA above to see each car and the breakdown.</p>
+        ) : null}
+
+        {monthMemos.length ? (
+          <>
+            <p className="rowlabel">Hiewa memos for {monthLabel} · built into KKH OS · a memo applies to orders taken from its date that register by its deadline</p>
+            {monthMemos.map(mm => (
+              <section key={mm.ref} className="lb-card model-card">
+                <header className="lb-head">
+                  <div className="lb-tabs"><span className="on lb-tab-static">{mm.ref}</span></div>
+                  <span className="lb-title">{mm.title} · orders from {dmy(mm.orderFrom)} · register by {dmy(mm.regTo)}</span>
+                </header>
+                <table className="tbl age-grid">
+                  <thead><tr><th>Model</th><th>Compulsory discount</th><th>Net comm</th><th>HP comm</th><th>Insurance comm</th><th>Incentive</th><th>Volume incentive</th></tr></thead>
+                  <tbody>
+                    {mm.rows.map(r => (
+                      <tr key={r.key}><td><b>{r.label}</b></td><td>{rm(r.discount)}</td><td>{r.netComm === 'full' ? 'Full comm' : rm(r.netComm)}</td><td>{yn(r.hp)}</td><td>{yn(r.ins)}</td><td>{yn(r.incentive)}</td><td>{yn(r.volume)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="lb-note">No loan −{rm(mm.noLoan)} · no insurance −{rm(mm.noIns)}{mm.specialNotePct ? ` · order taken before this month with a lower discount: ${mm.specialNotePct}% of the difference as extra incentive` : ''}</p>
+                {mm.modelIncentive ? (
+                  <table className="tbl age-grid">
+                    <thead><tr><th>Model incentive (M1) — all the SA’s units</th>{mm.modelIncentive.steps.map(st => <th key={st}>{st} units</th>)}</tr></thead>
+                    <tbody>{mm.modelIncentive.rates.map(r => <tr key={r.key}><td>{r.label}</td>{r.rm.map((v, i) => <td key={i}>{rm(v)}</td>)}</tr>)}</tbody>
+                  </table>
+                ) : null}
+                {mm.volume ? <p className="lb-note">Volume incentive (M1), per unit: {mm.volume.map((v, i) => `units ${v.from}${mm.volume![i + 1] ? `–${mm.volume![i + 1].from - 1}` : '+'} ${rm(v.rm)}`).join(' · ')} (units 1–{mm.volume[0].from - 1} nothing)</p> : null}
+              </section>
+            ))}
+          </>
         ) : null}
 
         <p className="rowlabel">Hiewa memos · incentives and deductions</p>

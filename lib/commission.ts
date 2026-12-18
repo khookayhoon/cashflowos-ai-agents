@@ -6,6 +6,8 @@ import { groupOf } from './model-defs'
 import { getSituation } from './situation'
 import { getParkInfo } from './park'
 import { tssMatch } from './tss-prices'
+import { getJpjRegistered } from './jpj'
+import { baseMemoFor, memoRowFor, stepIndex, volumeRm } from './hiewa-memos'
 import type { CommConfig, CommRate } from './dealer/reference'
 
 // Commission estimate (owner, 16 Dec 2026): "roughly how much an advisor earns if their cars
@@ -32,6 +34,8 @@ export type CommCar = {
   key: string                    // input key: RCO number, else CH:<chassis>
   status: 'registered' | 'possible'
   date: string | null            // reg date (registered) or today (possible)
+  booked: string | null          // booking (RCO) date — decides which Hiewa memo applies
+  memo: { ref: string; model: string | null; discount: number | null } | null // Hiewa memo applied (lib/hiewa-memos.ts)
   rco_no: string | null; chassis: string | null; model_code: string | null; group: string
   customer: string | null; sa: string
   cash: boolean | null           // null = payment type not known yet
@@ -80,7 +84,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     supabase.from('records').select('meta').eq('category', 'comm_config').eq('sync_key', 'comm_config').maybeSingle().then(r => r.data),
     all<any>((a, b) => supabase.from('records').select('id,title,due_date,meta,notes').eq('category', 'comm_memo').order('id').range(a, b)),
     all<any>((a, b) => supabase.from('records').select('sync_key,meta').eq('category', 'comm_input').order('id').range(a, b)),
-    all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,rco_no,model_code,customer_name,advisor_name,advisor_code,reg_date,hp_amount,bank_code').gte('reg_date', start).lt('reg_date', next).order('chassis_no').range(a, b)),
+    all<any>((a, b) => supabase.from('dealer_sales').select('chassis_no,rco_no,rco_date,model_code,customer_name,advisor_name,advisor_code,reg_date,hp_amount,bank_code').gte('reg_date', start).lt('reg_date', next).order('chassis_no').range(a, b)),
     getSituation().catch(() => null),
     getAdvisors(),
     getModelGroupMap(),
@@ -123,16 +127,23 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
   const park = await getParkInfo().catch(() => null)
   for (const p of park?.out ?? []) {
     if (p.registered_on?.slice(0, 7) !== month) continue
-    sales.push({ chassis_no: p.matched_chassis ?? `PARK:${p.rco_no}`, rco_no: p.rco_no, model_code: p.model_code, customer_name: p.customer_name, advisor_name: p.advisor_name, advisor_code: null, reg_date: p.registered_on, hp_amount: null, bank_code: null })
+    sales.push({ chassis_no: p.matched_chassis ?? `PARK:${p.rco_no}`, rco_no: p.rco_no, rco_date: p.rco_date, model_code: p.model_code, customer_name: p.customer_name, advisor_name: p.advisor_name, advisor_code: null, reg_date: p.registered_on, hp_amount: null, bank_code: null })
+  }
+  // STM "JPJ Reg" = Y, not in the Sales Register yet → registered today (lib/jpj.ts). Loan unknown until invoiced.
+  const soldKeys = new Set(sales.map(s => up(s.rco_no)).filter(Boolean))
+  for (const j of await getJpjRegistered().catch(() => [])) {
+    if (soldKeys.has(up(j.rco_no))) continue
+    const pt = (await supabase.from('order_inputs').select('payment_type').eq('rco_no', j.rco_no).maybeSingle()).data?.payment_type ?? null
+    sales.push({ chassis_no: j.chassis_no ?? `JPJ:${j.rco_no}`, rco_no: j.rco_no, rco_date: j.rco_date, model_code: j.model_code, customer_name: j.customer_name, advisor_name: j.advisor_name, advisor_code: null, reg_date: j.reg_date, hp_amount: pt === 'loan' ? 1 : null, bank_code: null, jpj: true, pay: pt })
   }
   for (const s of sales) {
     if (park?.isParkedIn(s.rco_no)) continue
     const sa = adv.short(s.advisor_name, s.advisor_code)
     const key = inputKey(s.rco_no, s.chassis_no)
     raw.push({
-      key, status: 'registered', date: s.reg_date, rco_no: s.rco_no ? up(s.rco_no) : null, chassis: up(s.chassis_no), model_code: s.model_code,
+      key, status: 'registered', date: s.reg_date, booked: s.rco_date ?? null, memo: null, rco_no: s.rco_no ? up(s.rco_no) : null, chassis: up(s.chassis_no), model_code: s.model_code,
       group: groupOf(map, s.model_code), customer: s.customer_name, sa,
-      cash: !(Number(s.hp_amount ?? 0) > 0 || !!s.bank_code), tgt_reg: null, input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
+      cash: s.jpj ? (s.pay ? s.pay === 'cash' : null) : !(Number(s.hp_amount ?? 0) > 0 || !!s.bank_code), tgt_reg: null, input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
     })
   }
   for (const c of forecast) {
@@ -140,7 +151,7 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     const key = inputKey(c.rco_no, c.chassis)
     const p = pay.get(up(c.rco_no))
     raw.push({
-      key, status: 'possible', date: today, rco_no: up(c.rco_no), chassis: c.chassis, model_code: c.model_code,
+      key, status: 'possible', date: today, booked: c.rco_date ?? null, memo: null, rco_no: up(c.rco_no), chassis: c.chassis, model_code: c.model_code,
       group: groupOf(map, c.model_code), customer: c.customer_name, sa: adv.short(c.advisor_name),
       cash: p ? p === 'cash' : null, tgt_reg: tgt.get(up(c.rco_no)) ?? null, input: inputs.get(key) ?? { discount: null, ins_comm: null, accessories: false },
     })
@@ -174,9 +185,44 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
   for (const [sa, cars] of bySa) {
     const registered = cars.filter(c => c.status === 'registered').length
     const allCount = cars.length
-    const calc = (c: Raw, count: number): CommCar => {
+    const calc = (c: Raw, count: number, slot: number, inclWay = false): CommCar => {
       const rate = rateOf(c.model_code, c.group)
       const lines: CommLine[] = []
+      // Hiewa memo of the registration month (lib/hiewa-memos.ts) — replaces Comm Tiers / cash buyer / no-insurance rules.
+      const regMonth = (c.status === 'registered' ? c.date : c.tgt_reg ?? today)?.slice(0, 7) ?? month
+      const mr = baseMemoFor(regMonth) ? memoRowFor(regMonth, c.booked, c.model_code) : null
+      if (mr) {
+        const { memo, row, carriedIn } = mr
+        const base = row ? (row.netComm === 'full' ? n(rate?.base) ?? 0 : row.netComm) : n(rate?.base) ?? 0
+        lines.push({ label: row ? `Net comm — ${row.label} (${memo.ref}${row.netComm === 'full' ? ', full comm' : ''}; customer discount RM ${row.discount.toLocaleString('en-MY')})` : 'Base comm (model not in the memo table)', rm: base })
+        if (c.input.accessories && n(rate?.accessories)) lines.push({ label: 'Accessories', rm: n(rate?.accessories)! })
+        const hpOk = row?.hp ?? true, insOk = row?.ins ?? true
+        if (c.cash === true) lines.push({ label: 'No loan', rm: -memo.noLoan })
+        else if (c.cash === false && hpOk && rule('hp comm')) lines.push({ label: 'HP comm', rm: rule('hp comm') })
+        if (c.input.ins_comm != null && c.input.ins_comm <= 0) lines.push({ label: 'No insurance', rm: -memo.noIns })
+        else if (insOk && c.input.ins_comm && c.input.ins_comm > 0) lines.push({ label: 'Insurance commission', rm: c.input.ins_comm })
+        else if (insOk && c.input.ins_comm == null && rule('insurance comm')) lines.push({ label: 'Insurance comm', rm: rule('insurance comm') })
+        const base0 = baseMemoFor(regMonth)!
+        const a = base0.modelIncentive
+        if (a && (row?.incentive ?? true)) {
+          const r = a.rates.find(x => x.match(c.model_code ?? ''))
+          const i = stepIndex(a.steps, count)
+          if (r && i >= 0) lines.push({ label: `Model incentive — ${r.label} (${count} units${inclWay ? ' incl. cars on the way' : ''} → ${a.steps[i]}-unit step)`, rm: r.rm[i] })
+        }
+        if (base0.volume && (row?.volume ?? true)) {
+          const v = volumeRm(base0.volume, slot)
+          if (v) lines.push({ label: `Volume incentive (unit ${slot})`, rm: v })
+        }
+        if (carriedIn && row && base0.specialNotePct && c.input.discount != null && row.discount > c.input.discount) {
+          const diff = row.discount - c.input.discount
+          lines.push({ label: `Extra incentive — order before this month, ${base0.specialNotePct}% of RM ${diff.toLocaleString('en-MY')} discount difference`, rm: Math.round((diff * base0.specialNotePct) / 100) })
+        }
+        lines.push(...memoLines(c.date ?? today, c.model_code, c.group))
+        const maxD0 = n(rate?.max_discount), pct0 = n(rate?.over_discount_pct)
+        if (c.input.discount != null && maxD0 != null && pct0 && c.input.discount > maxD0) lines.push({ label: `Over-discount (RM ${Math.round(c.input.discount - maxD0)} over)`, rm: -Math.round(((c.input.discount - maxD0) * pct0) / 100) })
+        const total0 = Math.max(0, Math.round(lines.reduce((s, l) => s + l.rm, 0)))
+        return { ...c, memo: { ref: memo.ref, model: row?.label ?? null, discount: row?.discount ?? null }, lines, total: total0, missingRate: row ? row.netComm === 'full' && n(rate?.base) == null : !rate || n(rate.base) == null }
+      }
       lines.push({ label: 'Base', rm: n(rate?.base) ?? 0 })
       if (c.input.accessories && n(rate?.accessories)) lines.push({ label: 'Accessories', rm: n(rate?.accessories)! })
       const tb = tierBonus(count)
@@ -194,8 +240,10 @@ export async function getCommission(onlySa?: string | null): Promise<CommData> {
     }
     // Certain = registered cars at the tier for registered count; possible adds cars on the way
     // (tier recalculated as if they all register this month).
-    const certainCars = cars.filter(c => c.status === 'registered').map(c => calc(c, registered))
-    const ifAll = cars.map(c => calc(c, allCount))
+    // Volume incentive slots follow registration order (registered by date, then cars on the way).
+    const ordered = [...cars].sort((a, b) => (a.status === b.status ? (a.date ?? '').localeCompare(b.date ?? '') : a.status === 'registered' ? -1 : 1))
+    const certainCars = ordered.filter(c => c.status === 'registered').map((c, i) => calc(c, registered, i + 1))
+    const ifAll = ordered.map((c, i) => calc(c, allCount, i + 1, allCount > registered))
     const certainRm = certainCars.reduce((s, c) => s + c.total, 0)
     const ifAllRm = ifAll.reduce((s, c) => s + c.total, 0)
     const tss = tssBy.get(sa) ?? 0
