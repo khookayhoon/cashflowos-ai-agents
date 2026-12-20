@@ -15,6 +15,7 @@ import { isSalesTeamExtra, type TssFlag, type TssTeam } from './tss-rules'
 
 export type SyncFile = { name: string; data: Buffer | Uint8Array; modifiedTime?: string }
 export type SyncSummary = {
+  obsolete?: { id: string; name: string; modifiedTime: string }[] // Drive files no longer needed (Update button trashes them)
   files: { name: string; kind: string | null; used: boolean; modifiedTime?: string }[]
   reference?: { advisors: number; models: number; outlets?: number } 
   targets?: { sa: number; outlet: number; oap: number; model?: number; commRates?: number }

@@ -39,7 +39,22 @@ export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): P
     chosen.map(async f => ({ name: f.name, data: f.data ?? await downloadFile(f), modifiedTime: f.modifiedTime })),
   )
   if (files.length === 0) throw new Error('No dealer export files found in the Drive folder.')
-  return runDealerSync(supabase, files, { trigger, by })
+  const summary = await runDealerSync(supabase, files, { trigger, by })
+  // Files the sync no longer needs (owner, 20 Dec 2026 — Dashboard "Update" trashes them via the
+  // owner's Apps Script, scripts/drive-cleanup.gs): older copies of each Toyota export. Kept: the newest
+  // of each kind, the 3 newest FDPDetails, the newest SSI export (older SSI figures are already saved as
+  // snapshots), the Google Sheets, and anything the sync doesn't recognise (PDFs, insurance reports…).
+  const keepN = (k: string) => (k === 'fdp_details' ? 3 : 1)
+  const isRef = (k: string) => k === 'master_reference' || k === 'targets' || k === 'fdp_plan'
+  const groups = new Map<string, typeof wanted>()
+  for (const f of wanted) {
+    const k = kindOf(f.name)!
+    if (isRef(k) || f.mimeType.startsWith('application/vnd.google-apps')) continue
+    groups.set(k, [...(groups.get(k) ?? []), f])
+  }
+  summary.obsolete = [...groups.values()].flatMap(list =>
+    list.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)).slice(keepN(kindOf(list[0].name)!)).map(f => ({ id: f.id, name: f.name.replace(/^[^(]+\((.+)\)$/, '$1'), modifiedTime: f.modifiedTime })))
+  return summary
 }
 
 // Import files uploaded directly in the app (backup path if Drive isn't reachable).

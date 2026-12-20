@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import UpdateButton from '@/app/_components/UpdateButton'
+import { lastSyncRun } from '@/lib/dealer/sync'
 import { getRecords, rm } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import FunnelBar from '@/app/_components/FunnelBar'
@@ -44,6 +46,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const ownOnly = !can.seeAllDealerData(role) // Advisors: their own pipeline
   const notLinked = ownOnly && !user?.advisor_name
   const showKpi = role === 'owner' || role === 'manager' || role === 'executive' // management scorecard
+  // Last Drive update (Dashboard "Update" button / Sync now), Malaysia time.
+  const lastRun = role === 'owner' || role === 'manager' ? await lastSyncRun().catch(() => null) : null
+  const lastUpdate = lastRun?.started_at ? new Date(lastRun.started_at).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null
 
   // Advisors get their own dashboard (scorecard, to-do, follow-ups, leaderboard).
   if (role === 'advisor' && user && !notLinked) return <AdvisorDashboard user={user} />
@@ -87,6 +92,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1 className="ph">Dashboard</h1>
+      {role === 'owner' || role === 'manager' ? <UpdateButton last={lastUpdate} /> : null}
       {viewAsList.length ? <ViewAsAdvisor advisors={viewAsList} /> : null}
       <p className="cap">{showKpi ? 'KPIs, models, advisors, the money and what needs your YES.' : showMoney ? 'Your car sales pipeline, the money, and what needs your YES.' : 'Your pipeline at a glance.'}</p>
 

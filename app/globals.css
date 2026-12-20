@@ -854,3 +854,8 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .manual-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
 .manual-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; }
 .manual-grid input, .manual-grid select { font: inherit; font-weight: 400; padding: 5px 7px; }
+
+/* Dashboard › Update from Drive */
+.update-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 12px; }
+.update-result { flex-basis: 100%; font-size: 13px; background: var(--t-white); border: 1px solid var(--t-grey); border-radius: 10px; padding: 8px 12px; }
+.update-result p { margin: 3px 0; }
