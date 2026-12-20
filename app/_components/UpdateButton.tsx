@@ -40,7 +40,7 @@ export default function UpdateButton({ last }: { last: string | null }) {
           <p><b>Updated.</b> {s?.sales ?? 0} sales · {s?.orders?.active ?? 0} open orders ({s?.orders?.closed ?? 0} closed, {s?.orders?.cancelled ?? 0} cancelled) · {s?.stock?.active ?? 0} cars in TOTAL_STOCK ({s?.stock?.gone ?? 0} gone)</p>
           {s?.warnings?.length ? <p className="warn-txt">⚠️ {s.warnings.join(' · ')}</p> : null}
           {c?.trashed.length ? <p>🗑️ Moved {c.trashed.length} old file{c.trashed.length === 1 ? '' : 's'} to the Drive trash: {c.trashed.map(f => f.name).join(', ')}</p>
-            : res.obsolete?.length && !c?.configured ? <p className="warn-txt">{res.obsolete.length} old file{res.obsolete.length === 1 ? '' : 's'} can go (not deleted — Drive cleanup isn’t set up yet): {res.obsolete.map(f => f.name).join(', ')}</p>
+            : res.obsolete?.length ? <p className="warn-txt">{res.obsolete.length} old file{res.obsolete.length === 1 ? '' : 's'} not deleted{!c?.configured ? ' — Drive cleanup isn’t set up yet' : c?.error ? ' — see the error below' : ''}: {res.obsolete.map(f => f.name).join(', ')}</p>
             : <p>Drive folder already tidy — nothing to delete.</p>}
           {c?.error ? <p className="err">{c.error}</p> : null}
           {c?.skipped.length ? <p className="warn-txt">Not deleted: {c.skipped.map(f => `${f.id} (${f.reason})`).join(', ')}</p> : null}

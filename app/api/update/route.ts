@@ -41,7 +41,7 @@ export async function POST() {
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, trash: obsolete.map(f => f.id) }), redirect: 'follow' })
       const j = await res.json().catch(() => null)
       if (j?.ok) cleanup = { configured: true, trashed: j.trashed ?? [], skipped: j.skipped ?? [] }
-      else cleanup.error = j?.error ? `Drive cleanup refused: ${j.error}` : `Drive cleanup didn’t answer (${res.status}).`
+      else cleanup.error = j?.error ? `Drive cleanup refused: ${j.error}` : res.status === 401 || res.status === 403 ? `Drive cleanup script said “not authorised” (${res.status}) — in Apps Script set the web app’s “Who has access” to Anyone and use the /exec address.` : `Drive cleanup didn’t answer (${res.status}).`
     } catch (e: any) {
       cleanup.error = `Drive cleanup failed: ${String(e?.message ?? e)}`
     }
