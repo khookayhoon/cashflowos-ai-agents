@@ -78,8 +78,11 @@ async function all<T>(build: (a: number, b: number) => any): Promise<T[]> {
 const accyKey = (s: string | null | undefined) => (up(s).replace(/\s/g, '').match(/.{1,2}/g) ?? []).sort().join('')
 
 /** Booking ↔ car match: same model code, colour and optional accessories. */
-export const matches = (car: { model_code: string | null; colour: string | null; opt_accy: string | null }, b: OpenBooking) =>
-  up(car.model_code) === up(b.model_code) && cleanColour(car.colour) === cleanColour(b.colour) && accyKey(car.opt_accy) === accyKey(b.opt_accy)
+// A hand-added car (D2D / pending transfer) often has no optional accessories keyed in — then match on
+// model code + colour only, so its booking can still be tagged (owner, 22 Dec 2026).
+export const matches = (car: { model_code: string | null; colour: string | null; opt_accy: string | null; type?: string }, b: OpenBooking) =>
+  up(car.model_code) === up(b.model_code) && cleanColour(car.colour) === cleanColour(b.colour) &&
+  (accyKey(car.opt_accy) === accyKey(b.opt_accy) || (car.type === 'MANUAL' && !car.opt_accy))
 
 export type Outlet = { outlet_code: string; outlet_name: string | null }
 export type ToyotaSwap = { type: 'SWAP_IN' | 'SWAP_OUT'; seq: string | null; model_code: string | null; group: ModelGroup | 'Unknown'; colour: string | null; chassis: string | null; rco_no: string | null; remarks: string | null; plan: string | null }
