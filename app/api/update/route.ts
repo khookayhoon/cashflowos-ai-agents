@@ -40,7 +40,10 @@ export async function POST() {
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, trash: obsolete.map(f => f.id) }), redirect: 'follow' })
       const j = await res.json().catch(() => null)
-      if (j?.ok) cleanup = { configured: true, trashed: j.trashed ?? [], skipped: j.skipped ?? [] }
+      // Name the files the script couldn't trash, in plain words (e.g. uploaded from another Google account).
+      const nameOf = new Map(obsolete.map(f => [f.id, f.name]))
+      const plain = (r: string) => (/access denied/i.test(r) ? 'uploaded from another Google account — only that account can delete it' : r)
+      if (j?.ok) cleanup = { configured: true, trashed: j.trashed ?? [], skipped: (j.skipped ?? []).map((x: { id: string; reason: string }) => ({ id: nameOf.get(x.id) ?? x.id, reason: plain(x.reason) })) }
       else cleanup.error = j?.error ? `Drive cleanup refused: ${j.error}` : res.status === 401 || res.status === 403 ? `Drive cleanup script said “not authorised” (${res.status}) — in Apps Script set the web app’s “Who has access” to Anyone and use the /exec address.` : `Drive cleanup didn’t answer (${res.status}).`
     } catch (e: any) {
       cleanup.error = `Drive cleanup failed: ${String(e?.message ?? e)}`
