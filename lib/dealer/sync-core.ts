@@ -28,6 +28,7 @@ export type SyncSummary = {
   customers?: number
   ssi?: { exports: number; responses: number; latest: string | null; unmatchedStaff: number }
   tss?: { packages: number; salesTeam: number; serviceTeam: number; notCounted: number; regNoMismatch: number }
+  insurance?: { read: number; policies: number; months: string[] } // Toyota insurance reports read this run
   warnings: string[]
 }
 
