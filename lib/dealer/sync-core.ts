@@ -320,16 +320,23 @@ export async function runDealerSync(db: SupabaseClient, files: SyncFile[], opts:
     const fdpFiles = files.filter(x => detectKind(x.name) === 'fdp_details')
       .sort((a, b) => String(b.modifiedTime ?? b.name).localeCompare(String(a.modifiedTime ?? a.name)))
     if (fdpFiles.length) {
+      // A file's FDP month = the plan month most of its rows fall in. Next month's file can hold a few
+      // cars planned at the end of this month (owner, 25 Dec 2026: 3 of Jan 2027's 71 come in Dec) —
+      // those must not replace this month's own file. So: the newest file of each FDP month wins, and
+      // all its rows are used (including its few rows planned in another month).
       const byMonth = new Map<string, { file: string; rows: ReturnType<typeof parseFdp> }>()
       for (const ff of fdpFiles) {
         const rows = parseFdp(ff.data)
-        const months = new Map<string, typeof rows>()
-        for (const r of rows) { const m = (r.allocation_plan_date ?? '').slice(0, 7) || 'none'; months.set(m, [...(months.get(m) ?? []), r]) }
-        for (const [m, list] of months) if (!byMonth.has(m)) byMonth.set(m, { file: ff.name, rows: list })
+        const count = new Map<string, number>()
+        for (const r of rows) { const m = (r.allocation_plan_date ?? '').slice(0, 7) || 'none'; count.set(m, (count.get(m) ?? 0) + 1) }
+        const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+        if (main && !byMonth.has(main)) byMonth.set(main, { file: ff.name, rows })
       }
       const usedFdp = new Set([...byMonth.values()].map(v => v.file))
       for (const sf of summary.files) if (sf.kind === 'fdp_details') sf.used = usedFdp.has(sf.name)
-      const alloc = [...byMonth.values()].flatMap(v => v.rows)
+      // Newest file first, so a car in two files keeps the newer row.
+      const seenAlloc = new Set<string>()
+      const alloc = [...byMonth.values()].flatMap(v => v.rows).filter(a => !seenAlloc.has(a.alloc_key) && (seenAlloc.add(a.alloc_key), true))
       await upsertAll(db, 'dealer_allocations', alloc.map(a => ({ ...a, active: true, synced_at: nowISO() })), 'alloc_key')
       summary.allocations = { active: alloc.length, gone: await deactivateMissing(db, 'dealer_allocations', 'alloc_key', alloc.map(a => a.alloc_key)) }
     }

@@ -38,8 +38,9 @@ export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): P
     const cur = newest.get(k)
     if (!cur || f.modifiedTime > cur.modifiedTime) newest.set(k, f)
   }
-  // FDPDetails: Toyota sends one per month, so also take the 3 newest (this + next month).
-  const fdp = wanted.filter(f => kindOf(f.name) === 'fdp_details').sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)).slice(0, 3)
+  // FDPDetails: Toyota sends one per month — take the 6 newest; the sync uses the newest of each FDP month.
+  const fdpAll = wanted.filter(f => kindOf(f.name) === 'fdp_details').sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))
+  const fdp = fdpAll.slice(0, 6)
   // Toyota SSI: every export is a dated snapshot — keep the 24 newest (≈ two years of month-ends).
   const ssi = wanted.filter(f => kindOf(f.name) === 'ssi_survey').sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)).slice(0, 24)
   const chosen = [...[...newest.entries()].filter(([k]) => k !== 'fdp_details' && k !== 'ssi_survey').map(([, f]) => f), ...fdp, ...ssi]
@@ -65,7 +66,7 @@ export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): P
   // owner's Apps Script, scripts/drive-cleanup.gs): older copies of each Toyota export. Kept: the newest
   // of each kind, the 3 newest FDPDetails, the newest SSI export (older SSI figures are already saved as
   // snapshots), the Google Sheets, and anything the sync doesn't recognise (PDFs, insurance reports…).
-  const keepN = (k: string) => (k === 'fdp_details' ? 3 : 1)
+  const keepN = (k: string) => (k === 'fdp_details' ? 6 : 1)
   const isRef = (k: string) => k === 'master_reference' || k === 'targets' || k === 'fdp_plan'
   const groups = new Map<string, typeof wanted>()
   for (const f of wanted) {
@@ -80,8 +81,14 @@ export async function syncFromDrive(trigger: 'manual' | 'daily', by?: string): P
     const k = `ins:${c.report}:${c.report_month}`
     groups.set(k, [...(groups.get(k) ?? []), f])
   }
-  summary.obsolete = [...groups.values()].flatMap(list =>
-    list.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)).slice(keepN(kindOf(list[0].name) ?? '')).map(f => ({ id: f.id, name: f.name.replace(/^[^(]+\((.+)\)$/, '$1'), modifiedTime: f.modifiedTime })))
+  // FDPDetails: a file the sync didn't use has a newer file for the same FDP month → no longer needed.
+  // Never one the sync used (each month's newest). Beyond the 6 newest = old months.
+  const usedFdp = new Set(summary.files.filter(x => x.kind === 'fdp_details' && x.used).map(x => x.name))
+  const fdpObsolete = [...fdp.filter(f => !usedFdp.has(f.name)), ...fdpAll.slice(6)]
+  groups.delete('fdp_details')
+  summary.obsolete = [...[...groups.values()].flatMap(list =>
+    list.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)).slice(keepN(kindOf(list[0].name) ?? ''))), ...fdpObsolete]
+    .map(f => ({ id: f.id, name: f.name.replace(/^[^(]+\((.+)\)$/, '$1'), modifiedTime: f.modifiedTime }))
   return summary
 }
 
