@@ -133,7 +133,18 @@ export async function getStockList(user: SessionUser): Promise<{
     tag: null, rco: null, rco_source: null, customer: null, sa: null, warning: null, pds: null, lsvm: null, under_reg: false, check_alert: null, outlet_code: null, outlet_name: null, from_code: null, from_name: null, plan_type: null, plan_month: null, plan_source: null,
   })
 
-  // Build one section: TOTAL_STOCK rows passing `keepStock`, then FDPDetails FDP rows of `fdpMonth`.
+  // Next month's FDP car allocated early (owner, 25 Dec 2026: 3 of Jan 2027's 71 come in Dec). Toyota's
+  // FDPDetails only has the allocation plan date (Dec), so the owner's Month = next month in KKH OS
+  // (car_plan, keyed '<next month>:<Seq#>') marks it. Its key uses the FDP month, the same key
+  // TOTAL_STOCK gives it on arrival, so a booking tag stays on the car in both lists.
+  const earlyKey = (a: any) => {
+    const pm = ym(a.allocation_plan_date)
+    if (!pm || !a.fdp_seq) return null
+    const k = keyOf(nextYm(pm), a.fdp_seq, '')
+    return carPlans.some(r => r.car_key === k && r.month === nextYm(pm)) ? k : null
+  }
+  // Build one section: TOTAL_STOCK rows passing `keepStock`, then FDPDetails FDP rows of `fdpMonth`
+  // (plus last month's rows that are this month's FDP allocated early).
   const build = (keepStock: (t: CarType, m: string | null) => boolean, fdpMonth: string) => {
     const cars: StockCar[] = []
     const seen = new Set<string>()
@@ -147,11 +158,14 @@ export async function getStockList(user: SessionUser): Promise<{
       cars.push(base(key, t, m, s, s.ext_colour))
     }
     for (const a of alloc) {
-      if (up(a.fdp_type) !== 'FDP' || ym(a.allocation_plan_date) !== fdpMonth) continue
-      const key = keyOf(fdpMonth, a.fdp_seq, `AL:${a.alloc_key}`)
+      if (up(a.fdp_type) !== 'FDP') continue
+      const early = earlyKey(a)
+      const pm = ym(a.allocation_plan_date)
+      if (pm !== fdpMonth && !(early && nextYm(pm!) === fdpMonth)) continue
+      const key = early ?? keyOf(fdpMonth, a.fdp_seq, `AL:${a.alloc_key}`)
       if (seen.has(key)) continue
       seen.add(key)
-      cars.push(base(key, 'FDP', fdpMonth, { ...a, model_year: null, ap_date: null, outlet_receipt_date: null }, a.colour))
+      cars.push(base(key, 'FDP', early ? nextYm(pm!) : fdpMonth, { ...a, model_year: null, ap_date: null, outlet_receipt_date: null }, a.colour))
     }
     for (const a of alloc) {
       if (up(a.fdp_type) !== 'SWAP_IN' || ym(a.allocation_plan_date) !== fdpMonth) continue
@@ -164,7 +178,8 @@ export async function getStockList(user: SessionUser): Promise<{
     return cars
   }
   const cars = build((t, m) => t === 'STOCK' || t === 'IN_TRANSIT' || m === month, month)
-  const nextCars = build((t, m) => t === 'FDP' && m === nextMonth, nextMonth)
+  // N+1 = next month's FDP, including its cars already in stock / on the way (allocated early).
+  const nextCars = build((t, m) => m === nextMonth, nextMonth)
 
   // ── Type / From / Month (owner, 17 Dec 2026: moved from the FDP N sheet into KKH OS) ──
   //   1. Set in KKH OS (Stock › Type cell)                          → plan_source 'kkh'
